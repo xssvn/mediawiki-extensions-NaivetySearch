@@ -13,6 +13,7 @@ use MediaWiki\Page\Hook\PageUndeleteCompleteHook;
 use MediaWiki\Page\ProperPageIdentity;
 use MediaWiki\Permissions\Authority;
 use MediaWiki\Revision\RevisionRecord;
+use MediaWiki\Revision\SlotRecord;
 
 class ChangeListener implements
 	LinksUpdateCompleteHook,
@@ -68,6 +69,11 @@ class ChangeListener implements
 		int $archivedRevisionCount
 	) {
 		$this->push( [ $pageID ], true );
+		$content = $deletedRev->getContent( SlotRecord::MAIN, RevisionRecord::RAW );
+		$target = $content ? $content->getRedirectTarget() : null;
+		if ( $target && $target->canExist() && $target->getId() ) {
+			$this->push( [ $target->getId() ] );
+		}
 	}
 
 	public function onPageMoveComplete( $old, $new, $user, $pageid, $redirid, $reason, $revision ) {

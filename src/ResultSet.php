@@ -7,12 +7,16 @@ use RevisionSearchResult;
 use SearchResultSet;
 
 class Result extends RevisionSearchResult {
-	public function __construct( Title $title, private string $snippet ) {
+	public function __construct( Title $title, private string $snippet, private ?Title $from = null ) {
 		parent::__construct( $title );
 	}
 
 	public function getTextSnippet( $terms = [] ) {
 		return $this->snippet;
+	}
+
+	public function getRedirectTitle() {
+		return $this->from;
 	}
 }
 
@@ -27,7 +31,8 @@ class ResultSet extends SearchResultSet {
 				strtr( (string)$hit['title'], ' ', '_' )
 			);
 			if ( $title ) {
-				$this->results[] = new Result( $title, (string)( $hit['snippet'] ?? '' ) );
+				$from = empty( $hit['redirected_from'] ) ? null : Title::newFromText( (string)$hit['redirected_from'] );
+				$this->results[] = new Result( $title, (string)( $hit['snippet'] ?? '' ), $from );
 			}
 		}
 	}

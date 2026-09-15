@@ -18,7 +18,7 @@ class DocumentBuilder {
 	public function build( WikiPage $page ): ?array {
 		$title = $page->getTitle();
 		$id = $page->getId();
-		if ( !$id ) {
+		if ( !$id || $page->isRedirect() ) {
 			return null;
 		}
 		$handler = $page->getContentHandler();
@@ -33,9 +33,14 @@ class DocumentBuilder {
 			$templates[] = $tt ? $tt->getText() : $t;
 		}
 		$dbr = $this->db->getReplicaDatabase();
+		$ns = $title->getNamespace();
 		$redirects = [];
 		foreach ( $title->getRedirectsHere() as $redir ) {
-			$redirects[] = $redir->getText();
+			$rns = $redir->getNamespace();
+			// Talk/user redirects would otherwise rank as title matches.
+			if ( $rns === NS_MAIN || $rns === $ns ) {
+				$redirects[] = $redir->getPrefixedText();
+			}
 		}
 		$incoming = (int)$dbr->newSelectQueryBuilder()
 			->select( 'COUNT(*)' )

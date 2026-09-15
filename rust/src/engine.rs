@@ -19,7 +19,7 @@ use tantivy::tokenizer::{
 };
 use tantivy::{Index, IndexReader, IndexWriter, ReloadPolicy, Term};
 
-pub const SCHEMA_VERSION: &str = "1";
+pub const SCHEMA_VERSION: &str = "2";
 
 const HEAP: usize = 32_000_000;
 
@@ -96,6 +96,8 @@ pub struct Hit {
     pub title: String,
     pub score: f32,
     pub snippet: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub redirected_from: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -139,7 +141,7 @@ fn schema() -> (Schema, Fields) {
         namespace: b.add_i64_field("namespace", num),
         title: b.add_text_field("title", stored.clone()),
         title_raw: b.add_text_field("title_raw", keyword.clone()),
-        redirect: b.add_text_field("redirect", indexed.clone()),
+        redirect: b.add_text_field("redirect", stored.clone()),
         text: b.add_text_field("text", stored),
         opening_text: b.add_text_field("opening_text", indexed.clone()),
         heading: b.add_text_field("heading", indexed),
@@ -234,6 +236,7 @@ impl Engine {
             doc.add_text(self.fields.title_raw, &d.title);
             for r in &d.redirect {
                 doc.add_text(self.fields.redirect, r);
+                doc.add_text(self.fields.title_raw, r);
             }
             doc.add_text(self.fields.text, &d.text);
             doc.add_text(self.fields.opening_text, &d.opening_text);
@@ -414,17 +417,24 @@ impl Engine {
         }
         let mut snippet = SnippetGenerator::create(&searcher, &*query, self.fields.text)?;
         snippet.set_max_num_chars(180);
+        let qfold = fold(&self.index, req.query.trim());
         let mut hits = Vec::with_capacity(docs.len());
         for (score, addr) in docs {
             let doc: TantivyDocument = searcher.doc(addr)?;
+            let title = doc
+                .get_first(self.fields.title)
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned();
+            let redirects: Vec<String> = doc
+                .get_all(self.fields.redirect)
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect();
             hits.push(Hit {
                 page_id: doc.get_first(self.fields.page_id).and_then(|v| v.as_u64()).unwrap_or(0),
                 namespace: doc.get_first(self.fields.namespace).and_then(|v| v.as_i64()).unwrap_or(0),
-                title: doc
-                    .get_first(self.fields.title)
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_owned(),
+                redirected_from: redirected_from(&self.index, &qfold, &title, &redirects),
+                title,
                 score,
                 snippet: snippet.snippet_from_doc(&doc).to_html(),
             });
@@ -483,6 +493,16 @@ impl Engine {
         }
         Ok(hits)
     }
+}
+
+fn redirected_from(index: &Index, qfold: &str, title: &str, redirects: &[String]) -> Option<String> {
+    if qfold.is_empty() || fold(index, title).starts_with(qfold) {
+        return None;
+    }
+    redirects
+        .iter()
+        .find(|r| fold(index, r).starts_with(qfold))
+        .cloned()
 }
 
 fn regex_escape(s: &str) -> String {
@@ -637,6 +657,44 @@ mod tests {
             })
             .unwrap();
         assert_eq!(r.hits[0].title, "Common Tower");
+    }
+
+    #[test]
+    fn redirect_alias() {
+        let (_dir, e) = engine();
+        e.index_docs(
+            vec![InDoc {
+                redirect: vec!["GM".into(), "Minigunner Gold".into()],
+                ..tower(1, "Golden Minigunner", "A golden tower that fires miniguns.", 10)
+            }],
+            true,
+        )
+        .unwrap();
+        let r = e
+            .search(SearchRequest {
+                query: "GM".into(),
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(r.hits[0].title, "Golden Minigunner");
+        assert_eq!(r.hits[0].redirected_from.as_deref(), Some("GM"));
+        let r = e
+            .search(SearchRequest {
+                query: "Golden Minigunner".into(),
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(r.hits[0].redirected_from, None);
+        let hits = e
+            .complete(CompleteRequest {
+                prefix: "gm".into(),
+                namespaces: vec![0],
+                limit: 10,
+            })
+            .unwrap();
+        assert_eq!(hits[0].title, "Golden Minigunner");
     }
 
     #[test]

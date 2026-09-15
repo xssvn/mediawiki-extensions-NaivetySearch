@@ -36,10 +36,15 @@ class ForceSearchIndex extends Maintenance {
 				->caller( __METHOD__ )
 				->fetchFieldValues();
 			$docs = [];
+			$deletes = [];
 			foreach ( $ids as $id ) {
 				$from = (int)$id;
 				$page = $factory->newFromID( $from );
 				if ( !$page || !$page->exists() ) {
+					continue;
+				}
+				if ( $page->isRedirect() ) {
+					$deletes[] = $from;
 					continue;
 				}
 				$doc = $builder->build( $page );
@@ -47,9 +52,14 @@ class ForceSearchIndex extends Maintenance {
 					$docs[] = $doc;
 				}
 			}
+			if ( $deletes ) {
+				$client->delete( $deletes );
+			}
 			if ( $docs ) {
 				$client->index( $docs );
 				$total += count( $docs );
+			}
+			if ( $docs || $deletes ) {
 				$this->output( "$total indexed (page_id $from)\n" );
 			}
 			$this->waitForReplication();
