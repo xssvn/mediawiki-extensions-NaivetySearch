@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tantivy::schema::TantivyDocument;
 use tantivy::{Index, IndexReader, IndexWriter, ReloadPolicy, Term};
 
-use schema::{build_schema, register_tokenizers, Fields, HEAP};
+use schema::{Fields, HEAP, build_schema, register_tokenizers};
 
 pub use schema::SCHEMA_VERSION;
 
@@ -264,13 +264,21 @@ mod tests {
         let (_dir, e) = engine();
         e.index_docs(
             vec![
-                tower(1, "Golden Minigunner", "A golden tower that fires miniguns.", 10),
+                tower(
+                    1,
+                    "Golden Minigunner",
+                    "A golden tower that fires miniguns.",
+                    10,
+                ),
                 tower(2, "Scout", "A starter tower.", 50),
             ],
             true,
         )
         .unwrap();
-        assert_eq!(search(&e, "golden minigunner").hits[0].title, "Golden Minigunner");
+        assert_eq!(
+            search(&e, "golden minigunner").hits[0].title,
+            "Golden Minigunner"
+        );
         e.delete(&[1], true).unwrap();
         assert!(search(&e, "golden").hits.is_empty());
     }
@@ -283,7 +291,10 @@ mod tests {
             true,
         )
         .unwrap();
-        assert_eq!(search(&e, "accelerator banana").hits[0].title, "Accelerator");
+        assert_eq!(
+            search(&e, "accelerator banana").hits[0].title,
+            "Accelerator"
+        );
     }
 
     #[test]
@@ -335,7 +346,12 @@ mod tests {
         e.index_docs(
             vec![InDoc {
                 redirect: vec!["GM".into(), "Minigunner Gold".into()],
-                ..tower(1, "Golden Minigunner", "A golden tower that fires miniguns.", 10)
+                ..tower(
+                    1,
+                    "Golden Minigunner",
+                    "A golden tower that fires miniguns.",
+                    10,
+                )
             }],
             true,
         )
@@ -343,7 +359,10 @@ mod tests {
         let r = search(&e, "GM");
         assert_eq!(r.hits[0].title, "Golden Minigunner");
         assert_eq!(r.hits[0].redirected_from.as_deref(), Some("GM"));
-        assert_eq!(search(&e, "Golden Minigunner").hits[0].redirected_from, None);
+        assert_eq!(
+            search(&e, "Golden Minigunner").hits[0].redirected_from,
+            None
+        );
         let hits = e
             .complete(CompleteRequest {
                 prefix: "gm".into(),
@@ -357,8 +376,11 @@ mod tests {
     #[test]
     fn prefix_complete() {
         let (_dir, e) = engine();
-        e.index_docs(vec![tower(1, "Golden Minigunner", "Minigun tower.", 1)], true)
-            .unwrap();
+        e.index_docs(
+            vec![tower(1, "Golden Minigunner", "Minigun tower.", 1)],
+            true,
+        )
+        .unwrap();
         let hits = e
             .complete(CompleteRequest {
                 prefix: "gold".into(),

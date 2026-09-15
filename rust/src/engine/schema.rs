@@ -1,12 +1,12 @@
+use tantivy::Index;
 use tantivy::schema::{
-    Field, IndexRecordOption, NumericOptions, Schema, TextFieldIndexing, TextOptions, FAST,
-    INDEXED, STORED,
+    FAST, Field, INDEXED, IndexRecordOption, NumericOptions, STORED, Schema, TextFieldIndexing,
+    TextOptions,
 };
 use tantivy::tokenizer::{
     AsciiFoldingFilter, Language, LowerCaser, RawTokenizer, RemoveLongFilter, SimpleTokenizer,
     Stemmer, TextAnalyzer, TokenStream,
 };
-use tantivy::Index;
 
 pub const SCHEMA_VERSION: &str = "2";
 pub const HEAP: usize = 32_000_000;
@@ -57,7 +57,10 @@ pub fn build_schema() -> Schema {
         .set_stored();
     let indexed = TextOptions::default().set_indexing_options(wiki);
     let keyword = TextOptions::default().set_indexing_options(fold_idx);
-    let num = NumericOptions::default().set_indexed().set_fast().set_stored();
+    let num = NumericOptions::default()
+        .set_indexed()
+        .set_fast()
+        .set_stored();
     b.add_u64_field("page_id", INDEXED | FAST | STORED);
     b.add_i64_field("namespace", num);
     b.add_text_field("title", stored.clone());

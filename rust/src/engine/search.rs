@@ -1,3 +1,4 @@
+use tantivy::Term;
 use tantivy::collector::{Count, TopDocs};
 use tantivy::query::{
     BooleanQuery, BoostQuery, Occur, Query, QueryParser, RegexQuery, TermQuery, TermSetQuery,
@@ -5,7 +6,6 @@ use tantivy::query::{
 use tantivy::schema::{IndexRecordOption, TantivyDocument, Value};
 use tantivy::snippet::SnippetGenerator;
 use tantivy::tokenizer::TextAnalyzer;
-use tantivy::Term;
 
 use super::schema::{fold_text, folder};
 use super::{CompleteHit, CompleteRequest, Engine, Hit, SearchRequest, SearchResponse};
@@ -22,7 +22,11 @@ impl Engine {
         )))
     }
 
-    fn filters(&self, req: &SearchRequest, analyzer: &mut TextAnalyzer) -> Vec<(Occur, Box<dyn Query>)> {
+    fn filters(
+        &self,
+        req: &SearchRequest,
+        analyzer: &mut TextAnalyzer,
+    ) -> Vec<(Occur, Box<dyn Query>)> {
         let mut out = Vec::new();
         if let Some(q) = self.ns_query(&req.namespaces) {
             out.push((Occur::Must, q));
@@ -149,7 +153,8 @@ impl Engine {
         for (score, addr) in docs {
             let doc: TantivyDocument = searcher.doc(addr)?;
             let (page_id, namespace, title) = stored(&doc, &self.fields);
-            let redirected_from = redirected_from(&mut analyzer, &qfold, &title, &doc, self.fields.redirect);
+            let redirected_from =
+                redirected_from(&mut analyzer, &qfold, &title, &doc, self.fields.redirect);
             hits.push(Hit {
                 page_id,
                 namespace,
@@ -184,11 +189,9 @@ impl Engine {
                 )?),
             ));
         }
-        let (parsed, _) = QueryParser::for_index(
-            &self.index,
-            vec![self.fields.title, self.fields.redirect],
-        )
-        .parse_query_lenient(prefix);
+        let (parsed, _) =
+            QueryParser::for_index(&self.index, vec![self.fields.title, self.fields.redirect])
+                .parse_query_lenient(prefix);
         should.push((Occur::Should, parsed));
         clauses.push((Occur::Must, Box::new(BooleanQuery::new(should))));
         let searcher = self.reader.searcher();
@@ -212,8 +215,12 @@ impl Engine {
 
 fn stored(doc: &TantivyDocument, fields: &super::schema::Fields) -> (u64, i64, String) {
     (
-        doc.get_first(fields.page_id).and_then(|v| v.as_u64()).unwrap_or(0),
-        doc.get_first(fields.namespace).and_then(|v| v.as_i64()).unwrap_or(0),
+        doc.get_first(fields.page_id)
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0),
+        doc.get_first(fields.namespace)
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0),
         doc.get_first(fields.title)
             .and_then(|v| v.as_str())
             .unwrap_or("")

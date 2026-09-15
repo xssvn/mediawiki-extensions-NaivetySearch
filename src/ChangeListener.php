@@ -25,38 +25,47 @@ class ChangeListener implements
 	public function __construct(
 		private JobQueueGroup $jobs,
 		private Config $config,
-		private Client $client
-	) {
-	}
+		private Client $client,
+	) {}
 
-	public function onSoftwareInfo( &$software ) {
+	public function onSoftwareInfo(&$software)
+	{
 		try {
 			$info = $this->client->health();
-		} catch ( \Throwable $e ) {
-			wfLogWarning( $e->getMessage() );
+		} catch (\Throwable $e) {
+			wfLogWarning($e->getMessage());
 			return;
 		}
-		$ver = (string)( $info['tantivy'] ?? '' );
-		if ( preg_match( '/v(\d+\.\d+\.\d+)/', $ver, $m ) ) {
+		$ver = (string) ($info["tantivy"] ?? "");
+		if (preg_match("/v(\d+\.\d+\.\d+)/", $ver, $m)) {
 			$ver = $m[1];
 		}
-		if ( $ver !== '' ) {
-			$software['[https://github.com/quickwit-oss/tantivy Tantivy]'] = $ver;
+		if ($ver !== "") {
+			$software[
+				"[https://github.com/quickwit-oss/tantivy Tantivy]"
+			] = $ver;
 		}
 	}
 
-	private function push( array $pageIds, bool $delete = false ): void {
-		if ( $this->config->get( 'NaivetySearchDisableUpdate' ) || $pageIds === [] ) {
+	private function push(array $pageIds, bool $delete = false): void
+	{
+		if (
+			$this->config->get("NaivetySearchDisableUpdate") ||
+			$pageIds === []
+		) {
 			return;
 		}
-		$this->jobs->lazyPush( new IndexJob( [
-			'page_ids' => array_values( array_unique( $pageIds ) ),
-			'delete' => $delete,
-		] ) );
+		$this->jobs->lazyPush(
+			new IndexJob([
+				"page_ids" => array_values(array_unique($pageIds)),
+				"delete" => $delete,
+			]),
+		);
 	}
 
-	public function onLinksUpdateComplete( $linksUpdate, $ticket ) {
-		$this->push( [ $linksUpdate->getPageId() ] );
+	public function onLinksUpdateComplete($linksUpdate, $ticket)
+	{
+		$this->push([$linksUpdate->getPageId()]);
 	}
 
 	public function onPageDeleteComplete(
@@ -66,22 +75,33 @@ class ChangeListener implements
 		int $pageID,
 		RevisionRecord $deletedRev,
 		ManualLogEntry $logEntry,
-		int $archivedRevisionCount
+		int $archivedRevisionCount,
 	) {
-		$this->push( [ $pageID ], true );
-		$content = $deletedRev->getContent( SlotRecord::MAIN, RevisionRecord::RAW );
+		$this->push([$pageID], true);
+		$content = $deletedRev->getContent(
+			SlotRecord::MAIN,
+			RevisionRecord::RAW,
+		);
 		$target = $content ? $content->getRedirectTarget() : null;
-		if ( $target && $target->canExist() && $target->getId() ) {
-			$this->push( [ $target->getId() ] );
+		if ($target && $target->canExist() && $target->getId()) {
+			$this->push([$target->getId()]);
 		}
 	}
 
-	public function onPageMoveComplete( $old, $new, $user, $pageid, $redirid, $reason, $revision ) {
-		$ids = [ $pageid ];
-		if ( $redirid ) {
+	public function onPageMoveComplete(
+		$old,
+		$new,
+		$user,
+		$pageid,
+		$redirid,
+		$reason,
+		$revision,
+	) {
+		$ids = [$pageid];
+		if ($redirid) {
 			$ids[] = $redirid;
 		}
-		$this->push( $ids );
+		$this->push($ids);
 	}
 
 	public function onPageUndeleteComplete(
@@ -92,8 +112,8 @@ class ChangeListener implements
 		ManualLogEntry $logEntry,
 		int $restoredRevisionCount,
 		bool $created,
-		array $restoredPageIds
+		array $restoredPageIds,
 	): void {
-		$this->push( $restoredPageIds ?: [ $page->getId() ] );
+		$this->push($restoredPageIds ?: [$page->getId()]);
 	}
 }

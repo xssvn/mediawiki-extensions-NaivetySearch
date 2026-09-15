@@ -10,7 +10,9 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use clap::Parser;
-use engine::{CompleteHit, CompleteRequest, Engine, InDoc, SearchRequest, SearchResponse, SCHEMA_VERSION};
+use engine::{
+    CompleteHit, CompleteRequest, Engine, InDoc, SCHEMA_VERSION, SearchRequest, SearchResponse,
+};
 use serde::Deserialize;
 use tantivy::version_string;
 use tokio::net::TcpListener;
@@ -35,7 +37,10 @@ fn reject(e: impl ToString) -> Reject {
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> tantivy::Result<T> + Send + 'static,
 ) -> Result<T, Reject> {
-    tokio::task::spawn_blocking(f).await.map_err(reject)?.map_err(reject)
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(reject)?
+        .map_err(reject)
 }
 
 #[tokio::main]
