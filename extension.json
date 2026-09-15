@@ -29,14 +29,15 @@
 	"HookHandlers": {
 		"main": {
 			"class": "MediaWiki\\Extension\\NaivetySearch\\ChangeListener",
-			"services": [ "JobQueueGroup", "MainConfig" ]
+			"services": [ "JobQueueGroup", "MainConfig", "NaivetySearch.Client" ]
 		}
 	},
 	"Hooks": {
 		"LinksUpdateComplete": "main",
 		"PageDeleteComplete": "main",
 		"PageMoveComplete": "main",
-		"PageUndeleteComplete": "main"
+		"PageUndeleteComplete": "main",
+		"SoftwareInfo": "main"
 	},
 	"config": {
 		"NaivetySearchServer": {

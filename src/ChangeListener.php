@@ -5,6 +5,7 @@ namespace MediaWiki\Extension\NaivetySearch;
 use MediaWiki\Config\Config;
 use MediaWiki\Hook\LinksUpdateCompleteHook;
 use MediaWiki\Hook\PageMoveCompleteHook;
+use MediaWiki\Hook\SoftwareInfoHook;
 use MediaWiki\JobQueue\JobQueueGroup;
 use MediaWiki\Logging\ManualLogEntry;
 use MediaWiki\Page\Hook\PageDeleteCompleteHook;
@@ -17,12 +18,30 @@ class ChangeListener implements
 	LinksUpdateCompleteHook,
 	PageDeleteCompleteHook,
 	PageMoveCompleteHook,
-	PageUndeleteCompleteHook
+	PageUndeleteCompleteHook,
+	SoftwareInfoHook
 {
 	public function __construct(
 		private JobQueueGroup $jobs,
-		private Config $config
+		private Config $config,
+		private Client $client
 	) {
+	}
+
+	public function onSoftwareInfo( &$software ) {
+		try {
+			$info = $this->client->health();
+		} catch ( \Throwable $e ) {
+			wfLogWarning( $e->getMessage() );
+			return;
+		}
+		$ver = (string)( $info['tantivy'] ?? '' );
+		if ( preg_match( '/v(\d+\.\d+\.\d+)/', $ver, $m ) ) {
+			$ver = $m[1];
+		}
+		if ( $ver !== '' ) {
+			$software['[https://github.com/quickwit-oss/tantivy Tantivy]'] = $ver;
+		}
 	}
 
 	private function push( array $pageIds, bool $delete = false ): void {
@@ -68,7 +87,7 @@ class ChangeListener implements
 		int $restoredRevisionCount,
 		bool $created,
 		array $restoredPageIds
-	) {
+	): void {
 		$this->push( $restoredPageIds ?: [ $page->getId() ] );
 	}
 }

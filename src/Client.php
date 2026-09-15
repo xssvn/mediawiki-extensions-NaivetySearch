@@ -31,6 +31,22 @@ class Client {
 		return $this->post( '/complete', $body );
 	}
 
+	public function health(): array {
+		$req = $this->http->create( $this->server . '/health', [
+			'method' => 'GET',
+			'timeout' => $this->timeout,
+		], __METHOD__ );
+		$status = $req->execute();
+		if ( !$status->isOK() ) {
+			throw new RuntimeException( $req->getContent() !== '' ? $req->getContent() : '/health failed' );
+		}
+		$data = FormatJson::decode( $req->getContent(), true );
+		if ( !is_array( $data ) ) {
+			throw new RuntimeException( 'naivety-searchd /health: invalid JSON' );
+		}
+		return $data;
+	}
+
 	private function post( string $path, array $body ): array {
 		$req = $this->http->create( $this->server . $path, [
 			'method' => 'POST',
