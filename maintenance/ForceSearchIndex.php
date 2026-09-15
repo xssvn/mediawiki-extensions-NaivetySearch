@@ -14,6 +14,7 @@ class ForceSearchIndex extends Maintenance {
 	public function __construct() {
 		parent::__construct();
 		$this->addDescription( 'Rebuild the NaivetySearch index from the page table.' );
+		$this->addOption( 'from', 'Resume after this page_id (exclusive)', false, true );
 		$this->setBatchSize( 50 );
 	}
 
@@ -23,7 +24,7 @@ class ForceSearchIndex extends Maintenance {
 		$builder = $services->get( 'NaivetySearch.DocumentBuilder' );
 		$factory = $services->getWikiPageFactory();
 		$dbr = $services->getConnectionProvider()->getReplicaDatabase();
-		$from = 0;
+		$from = (int)$this->getOption( 'from', 0 );
 		$total = 0;
 		do {
 			$ids = $dbr->newSelectQueryBuilder()
@@ -49,7 +50,7 @@ class ForceSearchIndex extends Maintenance {
 			if ( $docs ) {
 				$client->index( $docs );
 				$total += count( $docs );
-				$this->output( "$total indexed\n" );
+				$this->output( "$total indexed (page_id $from)\n" );
 			}
 			$this->waitForReplication();
 		} while ( $ids );

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -49,6 +49,7 @@ async fn main() {
         .route("/delete", post(delete))
         .route("/search", post(search))
         .route("/complete", post(complete))
+        .layer(DefaultBodyLimit::disable())
         .with_state(App(engine.clone()));
     let listener = TcpListener::bind(args.bind).await.expect("bind");
     axum::serve(listener, app)
