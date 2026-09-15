@@ -1,0 +1,105 @@
+use tantivy::schema::{
+    Field, IndexRecordOption, NumericOptions, Schema, TextFieldIndexing, TextOptions, FAST,
+    INDEXED, STORED,
+};
+use tantivy::tokenizer::{
+    AsciiFoldingFilter, Language, LowerCaser, RawTokenizer, RemoveLongFilter, SimpleTokenizer,
+    Stemmer, TextAnalyzer, TokenStream,
+};
+use tantivy::Index;
+
+pub const SCHEMA_VERSION: &str = "2";
+pub const HEAP: usize = 32_000_000;
+
+#[derive(Clone, Copy)]
+pub struct Fields {
+    pub page_id: Field,
+    pub namespace: Field,
+    pub title: Field,
+    pub title_raw: Field,
+    pub redirect: Field,
+    pub text: Field,
+    pub opening_text: Field,
+    pub heading: Field,
+    pub category: Field,
+    pub template: Field,
+    pub incoming_links: Field,
+}
+
+impl Fields {
+    pub fn from_schema(schema: &Schema) -> tantivy::Result<Self> {
+        Ok(Self {
+            page_id: schema.get_field("page_id")?,
+            namespace: schema.get_field("namespace")?,
+            title: schema.get_field("title")?,
+            title_raw: schema.get_field("title_raw")?,
+            redirect: schema.get_field("redirect")?,
+            text: schema.get_field("text")?,
+            opening_text: schema.get_field("opening_text")?,
+            heading: schema.get_field("heading")?,
+            category: schema.get_field("category")?,
+            template: schema.get_field("template")?,
+            incoming_links: schema.get_field("incoming_links")?,
+        })
+    }
+}
+
+pub fn build_schema() -> Schema {
+    let mut b = Schema::builder();
+    let wiki = TextFieldIndexing::default()
+        .set_tokenizer("wiki")
+        .set_index_option(IndexRecordOption::WithFreqsAndPositions);
+    let fold_idx = TextFieldIndexing::default()
+        .set_tokenizer("fold")
+        .set_index_option(IndexRecordOption::Basic);
+    let stored = TextOptions::default()
+        .set_indexing_options(wiki.clone())
+        .set_stored();
+    let indexed = TextOptions::default().set_indexing_options(wiki);
+    let keyword = TextOptions::default().set_indexing_options(fold_idx);
+    let num = NumericOptions::default().set_indexed().set_fast().set_stored();
+    b.add_u64_field("page_id", INDEXED | FAST | STORED);
+    b.add_i64_field("namespace", num);
+    b.add_text_field("title", stored.clone());
+    b.add_text_field("title_raw", keyword.clone());
+    b.add_text_field("redirect", stored.clone());
+    b.add_text_field("text", stored);
+    b.add_text_field("opening_text", indexed.clone());
+    b.add_text_field("heading", indexed);
+    b.add_text_field("category", keyword.clone());
+    b.add_text_field("template", keyword);
+    b.add_u64_field("incoming_links", FAST);
+    b.build()
+}
+
+pub fn register_tokenizers(index: &Index) {
+    index.tokenizers().register(
+        "wiki",
+        TextAnalyzer::builder(SimpleTokenizer::default())
+            .filter(RemoveLongFilter::limit(40))
+            .filter(LowerCaser)
+            .filter(AsciiFoldingFilter)
+            .filter(Stemmer::new(Language::English))
+            .build(),
+    );
+    index.tokenizers().register(
+        "fold",
+        TextAnalyzer::builder(RawTokenizer::default())
+            .filter(LowerCaser)
+            .filter(AsciiFoldingFilter)
+            .build(),
+    );
+}
+
+pub fn folder(index: &Index) -> TextAnalyzer {
+    index.tokenizers().get("fold").expect("fold tokenizer")
+}
+
+pub fn fold_text(analyzer: &mut TextAnalyzer, text: &str) -> String {
+    let mut stream = analyzer.token_stream(text);
+    if stream.advance() {
+        stream.token().text.clone()
+    } else {
+        String::new()
+    }
+}

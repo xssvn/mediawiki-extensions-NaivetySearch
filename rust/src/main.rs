@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use clap::Parser;
-use engine::{CompleteRequest, Engine, InDoc, SearchRequest, SCHEMA_VERSION};
+use engine::{CompleteHit, CompleteRequest, Engine, InDoc, SearchRequest, SearchResponse, SCHEMA_VERSION};
 use serde::Deserialize;
 use tantivy::version_string;
 use tokio::net::TcpListener;
@@ -26,6 +26,18 @@ struct Args {
 #[derive(Clone)]
 struct App(Arc<Engine>);
 
+type Reject = (StatusCode, String);
+
+fn reject(e: impl ToString) -> Reject {
+    (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+}
+
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> tantivy::Result<T> + Send + 'static,
+) -> Result<T, Reject> {
+    tokio::task::spawn_blocking(f).await.map_err(reject)?.map_err(reject)
+}
+
 #[tokio::main]
 async fn main() {
     let args = Args::parse();
@@ -36,10 +48,9 @@ async fn main() {
         loop {
             tick.tick().await;
             let e = debounce.clone();
-            match tokio::task::spawn_blocking(move || e.commit_if_dirty()).await {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => eprintln!("commit: {e}"),
-                Err(e) => eprintln!("commit: {e}"),
+            match blocking(move || e.commit_if_dirty()).await {
+                Ok(()) => {}
+                Err((_, e)) => eprintln!("commit: {e}"),
             }
         }
     });
@@ -55,7 +66,7 @@ async fn main() {
     axum::serve(listener, app)
         .with_graceful_shutdown(async move {
             let _ = tokio::signal::ctrl_c().await;
-            let _ = tokio::task::spawn_blocking(move || engine.commit_if_dirty()).await;
+            let _ = blocking(move || engine.commit_if_dirty()).await;
         })
         .await
         .expect("serve");
@@ -78,12 +89,9 @@ struct IndexBody {
 async fn index(
     State(App(engine)): State<App>,
     Json(body): Json<IndexBody>,
-) -> Result<StatusCode, (StatusCode, String)> {
+) -> Result<StatusCode, Reject> {
     let commit = body.docs.len() > 1;
-    tokio::task::spawn_blocking(move || engine.index_docs(body.docs, commit))
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    blocking(move || engine.index_docs(body.docs, commit)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -95,33 +103,22 @@ struct DeleteBody {
 async fn delete(
     State(App(engine)): State<App>,
     Json(body): Json<DeleteBody>,
-) -> Result<StatusCode, (StatusCode, String)> {
+) -> Result<StatusCode, Reject> {
     let commit = body.page_ids.len() > 1;
-    tokio::task::spawn_blocking(move || engine.delete(&body.page_ids, commit))
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    blocking(move || engine.delete(&body.page_ids, commit)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn search(
     State(App(engine)): State<App>,
     Json(req): Json<SearchRequest>,
-) -> Result<Json<engine::SearchResponse>, (StatusCode, String)> {
-    tokio::task::spawn_blocking(move || engine.search(req))
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .map(Json)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+) -> Result<Json<SearchResponse>, Reject> {
+    Ok(Json(blocking(move || engine.search(req)).await?))
 }
 
 async fn complete(
     State(App(engine)): State<App>,
     Json(req): Json<CompleteRequest>,
-) -> Result<Json<Vec<engine::CompleteHit>>, (StatusCode, String)> {
-    tokio::task::spawn_blocking(move || engine.complete(req))
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .map(Json)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+) -> Result<Json<Vec<CompleteHit>>, Reject> {
+    Ok(Json(blocking(move || engine.complete(req)).await?))
 }
