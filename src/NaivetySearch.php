@@ -50,8 +50,8 @@ class NaivetySearch extends SearchEngine implements PaginatingSearchEngine
 			wfLogWarning($e->getMessage());
 			return Status::newFatal("naivetysearch-error");
 		}
-		$hits = $data["hits"] ?? [];
-		$total = (int) ($data["total"] ?? count($hits));
+		$hits = $data["hits"];
+		$total = (int) $data["total"];
 		return new ResultSet(
 			$hits,
 			$this->offset + count($hits) < $total,

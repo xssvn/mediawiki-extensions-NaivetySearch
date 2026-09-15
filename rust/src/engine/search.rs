@@ -219,13 +219,13 @@ fn stored(doc: &TantivyDocument, fields: &super::schema::Fields) -> (u64, i64, S
     (
         doc.get_first(fields.page_id)
             .and_then(|v| v.as_u64())
-            .unwrap_or(0),
+            .expect("page_id"),
         doc.get_first(fields.namespace)
             .and_then(|v| v.as_i64())
-            .unwrap_or(0),
+            .expect("namespace"),
         doc.get_first(fields.title)
             .and_then(|v| v.as_str())
-            .unwrap_or("")
+            .expect("title")
             .to_owned(),
     )
 }

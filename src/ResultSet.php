@@ -47,7 +47,7 @@ class ResultSet extends SearchResultSet
 					: Title::newFromText((string) $hit["redirected_from"]);
 				$this->results[] = new Result(
 					$title,
-					(string) ($hit["snippet"] ?? ""),
+					(string) $hit["snippet"],
 					$from,
 				);
 			}
