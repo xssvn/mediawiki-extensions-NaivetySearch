@@ -1,0 +1,53 @@
+{
+	"name": "NaivetySearch",
+	"version": "1.0.0",
+	"author": [ "t7ru" ],
+	"descriptionmsg": "naivetysearch-desc",
+	"license-name": "MIT",
+	"type": "other",
+	"requires": {
+		"MediaWiki": ">= 1.45"
+	},
+	"MessagesDirs": {
+		"NaivetySearch": [ "i18n" ]
+	},
+	"AutoloadNamespaces": {
+		"MediaWiki\\Extension\\NaivetySearch\\": "src/"
+	},
+	"ServiceWiringFiles": [ "src/ServiceWiring.php" ],
+	"SearchMappings": {
+		"NaivetySearch": {
+			"class": "MediaWiki\\Extension\\NaivetySearch\\NaivetySearch"
+		}
+	},
+	"JobClasses": {
+		"naivetySearchIndex": {
+			"class": "MediaWiki\\Extension\\NaivetySearch\\IndexJob",
+			"needsPage": false
+		}
+	},
+	"HookHandlers": {
+		"main": {
+			"class": "MediaWiki\\Extension\\NaivetySearch\\ChangeListener",
+			"services": [ "JobQueueGroup", "MainConfig" ]
+		}
+	},
+	"Hooks": {
+		"LinksUpdateComplete": "main",
+		"PageDeleteComplete": "main",
+		"PageMoveComplete": "main",
+		"PageUndeleteComplete": "main"
+	},
+	"config": {
+		"NaivetySearchServer": {
+			"value": "http://127.0.0.1:17377"
+		},
+		"NaivetySearchTimeout": {
+			"value": 5
+		},
+		"NaivetySearchDisableUpdate": {
+			"value": false
+		}
+	},
+	"manifest_version": 2
+}

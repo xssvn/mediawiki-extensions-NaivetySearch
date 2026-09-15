@@ -1,0 +1,7 @@
+{
+	"@metadata": {
+		"authors": [ "t7ru" ]
+	},
+	"naivetysearch-desc": "Search the wiki with the power of Tantivy!",
+	"naivetysearch-error": "Search backend failed."
+}

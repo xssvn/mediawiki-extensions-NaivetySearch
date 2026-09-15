@@ -1,0 +1,13 @@
+[Unit]
+Description=NaivetySearch Tantivy daemon
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/naivety-searchd --index /var/lib/naivety-search --bind 127.0.0.1:17377
+Restart=on-failure
+User=www-data
+Group=www-data
+
+[Install]
+WantedBy=multi-user.target

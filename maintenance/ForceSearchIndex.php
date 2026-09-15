@@ -1,0 +1,61 @@
+<?php
+
+use MediaWiki\Maintenance\Maintenance;
+use MediaWiki\MediaWikiServices;
+
+$IP = getenv( 'MW_INSTALL_PATH' );
+if ( $IP === false ) {
+	$IP = dirname( __DIR__, 3 );
+}
+require_once "$IP/maintenance/Maintenance.php";
+
+class ForceSearchIndex extends Maintenance {
+
+	public function __construct() {
+		parent::__construct();
+		$this->addDescription( 'Rebuild the NaivetySearch index from the page table.' );
+		$this->setBatchSize( 50 );
+	}
+
+	public function execute() {
+		$services = MediaWikiServices::getInstance();
+		$client = $services->get( 'NaivetySearch.Client' );
+		$builder = $services->get( 'NaivetySearch.DocumentBuilder' );
+		$factory = $services->getWikiPageFactory();
+		$dbr = $services->getConnectionProvider()->getReplicaDatabase();
+		$from = 0;
+		$total = 0;
+		do {
+			$ids = $dbr->newSelectQueryBuilder()
+				->select( 'page_id' )
+				->from( 'page' )
+				->where( $dbr->expr( 'page_id', '>', $from ) )
+				->orderBy( 'page_id' )
+				->limit( $this->getBatchSize() )
+				->caller( __METHOD__ )
+				->fetchFieldValues();
+			$docs = [];
+			foreach ( $ids as $id ) {
+				$from = (int)$id;
+				$page = $factory->newFromID( $from );
+				if ( !$page || !$page->exists() ) {
+					continue;
+				}
+				$doc = $builder->build( $page );
+				if ( $doc ) {
+					$docs[] = $doc;
+				}
+			}
+			if ( $docs ) {
+				$client->index( $docs );
+				$total += count( $docs );
+				$this->output( "$total indexed\n" );
+			}
+			$this->waitForReplication();
+		} while ( $ids );
+		$this->output( "Done. $total pages.\n" );
+	}
+}
+
+$maintClass = ForceSearchIndex::class;
+require_once RUN_MAINTENANCE_IF_MAIN;
