@@ -259,6 +259,15 @@ mod tests {
         .unwrap()
     }
 
+    fn complete(e: &Engine, prefix: &str) -> Vec<CompleteHit> {
+        e.complete(CompleteRequest {
+            prefix: prefix.into(),
+            namespaces: vec![0],
+            limit: 10,
+        })
+        .unwrap()
+    }
+
     #[test]
     fn search_and_delete() {
         let (_dir, e) = engine();
@@ -381,14 +390,15 @@ mod tests {
             true,
         )
         .unwrap();
-        let hits = e
-            .complete(CompleteRequest {
-                prefix: "gold".into(),
-                namespaces: vec![0],
-                limit: 10,
-            })
+        assert_eq!(complete(&e, "gold")[0].title, "Golden Minigunner");
+    }
+
+    #[test]
+    fn complete_typo() {
+        let (_dir, e) = engine();
+        e.index_docs(vec![tower(1, "Minigunner", "A tower.", 1)], true)
             .unwrap();
-        assert_eq!(hits[0].title, "Golden Minigunner");
+        assert_eq!(complete(&e, "minigunr")[0].title, "Minigunner");
     }
 
     #[test]

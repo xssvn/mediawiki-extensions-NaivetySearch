@@ -1,7 +1,7 @@
 use tantivy::Term;
 use tantivy::collector::{Count, TopDocs};
 use tantivy::query::{
-    BooleanQuery, BoostQuery, Occur, Query, QueryParser, RegexQuery, TermQuery, TermSetQuery,
+    BooleanQuery, BoostQuery, FuzzyTermQuery, Occur, Query, QueryParser, TermQuery, TermSetQuery,
 };
 use tantivy::schema::{IndexRecordOption, TantivyDocument, Value};
 use tantivy::snippet::SnippetGenerator;
@@ -121,17 +121,7 @@ impl Engine {
         limit: usize,
         offset: usize,
     ) -> tantivy::Result<(usize, Vec<(f32, tantivy::DocAddress)>)> {
-        let top = TopDocs::with_limit(limit).and_offset(offset).tweak_score(
-            move |segment_reader: &tantivy::SegmentReader| {
-                let col = segment_reader
-                    .fast_fields()
-                    .u64("incoming_links")
-                    .expect("incoming_links")
-                    .first_or_default_col(0);
-                move |doc, score| score * (2u64.saturating_add(col.get_val(doc)) as f32).log2()
-            },
-        );
-        searcher.search(query, &(Count, top))
+        searcher.search(query, &(Count, incoming_top(limit, offset)))
     }
 
     pub fn search(&self, req: SearchRequest) -> tantivy::Result<SearchResponse> {
@@ -175,30 +165,26 @@ impl Engine {
         let limit = req.limit.max(1).min(50);
         let mut analyzer = folder(&self.index);
         let folded = fold_text(&mut analyzer, prefix);
-        let mut clauses: Vec<(Occur, Box<dyn Query>)> = Vec::new();
-        if let Some(q) = self.ns_query(&req.namespaces) {
-            clauses.push((Occur::Must, q));
+        if folded.is_empty() {
+            return Ok(vec![]);
         }
-        let mut should: Vec<(Occur, Box<dyn Query>)> = Vec::new();
-        if !folded.is_empty() {
-            should.push((
-                Occur::Should,
-                Box::new(RegexQuery::from_pattern(
-                    &format!("{}.*", regex_escape(&folded)),
-                    self.fields.title_raw,
-                )?),
-            ));
-        }
-        let (parsed, _) =
-            QueryParser::for_index(&self.index, vec![self.fields.title, self.fields.redirect])
-                .parse_query_lenient(prefix);
-        should.push((Occur::Should, parsed));
-        clauses.push((Occur::Must, Box::new(BooleanQuery::new(should))));
         let searcher = self.reader.searcher();
-        let docs = searcher.search(
-            &BooleanQuery::new(clauses),
-            &TopDocs::with_limit(limit).order_by_score(),
-        )?;
+        let term = Term::from_field_text(self.fields.title_raw, &folded);
+        let run = |dist: u8| {
+            let mut clauses: Vec<(Occur, Box<dyn Query>)> = Vec::new();
+            if let Some(ns) = self.ns_query(&req.namespaces) {
+                clauses.push((Occur::Must, ns));
+            }
+            clauses.push((
+                Occur::Must,
+                Box::new(FuzzyTermQuery::new_prefix(term.clone(), dist, true)),
+            ));
+            searcher.search(&BooleanQuery::new(clauses), &incoming_top(limit, 0))
+        };
+        let mut docs = run(0)?;
+        if docs.is_empty() && folded.chars().count() >= 3 {
+            docs = run(1)?;
+        }
         let mut hits = Vec::with_capacity(docs.len());
         for (_score, addr) in docs {
             let doc: TantivyDocument = searcher.doc(addr)?;
@@ -211,6 +197,22 @@ impl Engine {
         }
         Ok(hits)
     }
+}
+
+fn incoming_top(
+    limit: usize,
+    offset: usize,
+) -> impl tantivy::collector::Collector<Fruit = Vec<(f32, tantivy::DocAddress)>> {
+    TopDocs::with_limit(limit).and_offset(offset).tweak_score(
+        move |segment_reader: &tantivy::SegmentReader| {
+            let col = segment_reader
+                .fast_fields()
+                .u64("incoming_links")
+                .expect("incoming_links")
+                .first_or_default_col(0);
+            move |doc, score| score * (2u64.saturating_add(col.get_val(doc)) as f32).log2()
+        },
+    )
 }
 
 fn stored(doc: &TantivyDocument, fields: &super::schema::Fields) -> (u64, i64, String) {
@@ -241,18 +243,4 @@ fn redirected_from(
     doc.get_all(redirect)
         .filter_map(|v| v.as_str().map(str::to_owned))
         .find(|r| fold_text(analyzer, r).starts_with(qfold))
-}
-
-fn regex_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        if matches!(
-            c,
-            '\\' | '.' | '+' | '*' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '^' | '$' | '|'
-        ) {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
 }
