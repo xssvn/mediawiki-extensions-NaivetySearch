@@ -39,6 +39,7 @@ class IndexJob extends Job implements GenericParameterJob
 		foreach ($ids as $id) {
 			$page = $factory->newFromID($id);
 			if (!$page || !$page->exists()) {
+				$deletes[] = $id;
 				continue;
 			}
 			$dest = self::destination($factory, $lookup, $page);
@@ -64,6 +65,15 @@ class IndexJob extends Job implements GenericParameterJob
 			$client->index($docs);
 		}
 		return true;
+	}
+
+	public function getDeduplicationInfo()
+	{
+		$info = parent::getDeduplicationInfo();
+		$ids = array_map("intval", $info["params"]["page_ids"]);
+		sort($ids, SORT_NUMERIC);
+		$info["params"]["page_ids"] = $ids;
+		return $info;
 	}
 
 	private static function destination(
