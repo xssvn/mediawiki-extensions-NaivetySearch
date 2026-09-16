@@ -2,6 +2,7 @@
 
 use MediaWiki\Maintenance\Maintenance;
 use MediaWiki\MediaWikiServices;
+use MediaWiki\Page\WikiPage;
 
 $IP = getenv("MW_INSTALL_PATH");
 if ($IP === false) {
@@ -24,6 +25,7 @@ class ForceSearchIndex extends Maintenance
 			true,
 		);
 		$this->setBatchSize(50);
+		$this->requireExtension("NaivetySearch");
 	}
 
 	public function execute()
@@ -35,25 +37,25 @@ class ForceSearchIndex extends Maintenance
 		$dbr = $services->getConnectionProvider()->getReplicaDatabase();
 		$from = (int) $this->getOption("from", 0);
 		$total = 0;
+		$batch = $this->getBatchSize();
 		do {
-			$this->beginTransactionRound(__METHOD__);
-			$ids = $dbr
-				->newSelectQueryBuilder()
-				->select("page_id")
-				->from("page")
-				->where($dbr->expr("page_id", ">", $from))
-				->orderBy("page_id")
-				->limit($this->getBatchSize())
-				->caller(__METHOD__)
-				->fetchFieldValues();
+			$got = 0;
 			$docs = [];
 			$deletes = [];
-			foreach ($ids as $id) {
-				$from = (int) $id;
-				$page = $factory->newFromID($from);
-				if (!$page || !$page->exists()) {
-					continue;
-				}
+			foreach (
+				$dbr
+					->newSelectQueryBuilder()
+					->queryInfo(WikiPage::getQueryInfo())
+					->where($dbr->expr("page_id", ">", $from))
+					->orderBy("page_id")
+					->limit($batch)
+					->caller(__METHOD__)
+					->fetchResultSet()
+				as $row
+			) {
+				$got++;
+				$from = (int) $row->page_id;
+				$page = $factory->newFromRow($row);
 				if ($page->isRedirect()) {
 					$deletes[] = $from;
 					continue;
@@ -64,17 +66,16 @@ class ForceSearchIndex extends Maintenance
 				}
 			}
 			if ($deletes) {
-				$client->delete($deletes);
+				$client->delete($deletes, !$docs);
 			}
 			if ($docs) {
-				$client->index($docs);
+				$client->index($docs, true);
 				$total += count($docs);
 			}
 			if ($docs || $deletes) {
 				$this->output("$total indexed (page_id $from)\n");
 			}
-			$this->commitTransactionRound(__METHOD__);
-		} while ($ids);
+		} while ($got === $batch);
 		$this->output("Done. $total pages.\n");
 	}
 }

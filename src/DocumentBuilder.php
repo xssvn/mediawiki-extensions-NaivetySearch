@@ -39,7 +39,7 @@ class DocumentBuilder
 		$dbr = $this->db->getReplicaDatabase();
 		$ns = $title->getNamespace();
 		$redirects = [];
-		foreach ($title->getRedirectsHere() as $redir) {
+		foreach ($title->getRedirectsHere($ns === NS_MAIN ? NS_MAIN : null) as $redir) {
 			$rns = $redir->getNamespace();
 			// Talk/user redirects would otherwise rank as title matches.
 			if ($rns === NS_MAIN || $rns === $ns) {
@@ -52,7 +52,7 @@ class DocumentBuilder
 			->from("pagelinks")
 			->join("linktarget", null, "pl_target_id=lt_id")
 			->where([
-				"lt_namespace" => $title->getNamespace(),
+				"lt_namespace" => $ns,
 				"lt_title" => $title->getDBkey(),
 			])
 			->caller(__METHOD__)
@@ -63,7 +63,7 @@ class DocumentBuilder
 		}
 		return [
 			"page_id" => $id,
-			"namespace" => $title->getNamespace(),
+			"namespace" => $ns,
 			"title" => $title->getText(),
 			"redirect" => $redirects,
 			"text" => (string) ($fields["text"] ?? ""),
