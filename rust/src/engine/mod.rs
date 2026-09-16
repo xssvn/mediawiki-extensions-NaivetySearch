@@ -144,10 +144,10 @@ impl Engine {
         let version_file = path.join("SCHEMA_VERSION");
         let index = if version_file.exists() {
             let got = fs::read_to_string(&version_file)?;
-            if got.trim() != SCHEMA_VERSION {
+            let got = got.trim();
+            if got != SCHEMA_VERSION {
                 return Err(tantivy::TantivyError::InvalidArgument(format!(
-                    "index schema {} != {SCHEMA_VERSION}, delete {} and reindex",
-                    got.trim(),
+                    "index schema {got} != {SCHEMA_VERSION}, delete {} and reindex",
                     path.display()
                 )));
             }
@@ -182,12 +182,18 @@ impl Engine {
         self.reader.searcher().num_docs()
     }
 
+    pub fn is_dirty(&self) -> bool {
+        self.dirty.load(Ordering::Relaxed)
+    }
+
     fn finish(&self, mut writer: MutexGuard<'_, IndexWriter>, commit: bool) -> tantivy::Result<()> {
         if !commit {
             self.dirty.store(true, Ordering::Relaxed);
             return Ok(());
         }
-        writer.commit()?;
+        writer
+            .commit()
+            .inspect_err(|_| self.dirty.store(true, Ordering::Relaxed))?;
         self.dirty.store(false, Ordering::Relaxed);
         drop(writer);
         self.reader.reload()
@@ -211,14 +217,16 @@ impl Engine {
     }
 
     pub fn commit_if_dirty(&self) -> tantivy::Result<()> {
+        if !self.dirty.load(Ordering::Relaxed) {
+            return Ok(());
+        }
         let mut writer = self.writer.lock().expect("writer");
         if !self.dirty.swap(false, Ordering::Relaxed) {
             return Ok(());
         }
-        if let Err(e) = writer.commit() {
-            self.dirty.store(true, Ordering::Relaxed);
-            return Err(e);
-        }
+        writer
+            .commit()
+            .inspect_err(|_| self.dirty.store(true, Ordering::Relaxed))?;
         drop(writer);
         self.reader.reload()
     }
@@ -453,6 +461,27 @@ mod tests {
         e.index_docs(vec![tower(1, "Minigunner", "A tower.", 1)], true)
             .unwrap();
         assert_eq!(search(&e, "minigunr").hits[0].title, "Minigunner");
+    }
+
+    #[test]
+    fn no_hits() {
+        let (_dir, e) = engine();
+        e.index_docs(vec![tower(1, "Scout", "A tower.", 1)], true)
+            .unwrap();
+        let r = search(&e, "xyzzyxyzzy");
+        assert!(r.hits.is_empty());
+        assert_eq!(r.total, 0);
+    }
+
+    #[test]
+    fn uncommitted_then_commit() {
+        let (_dir, e) = engine();
+        e.index_docs(vec![tower(1, "Scout", "A tower.", 1)], false)
+            .unwrap();
+        assert!(e.is_dirty());
+        e.commit_if_dirty().unwrap();
+        assert!(!e.is_dirty());
+        assert_eq!(search(&e, "scout").hits[0].title, "Scout");
     }
 
     #[test]

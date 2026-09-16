@@ -50,12 +50,16 @@ async fn main() {
     let debounce = engine.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_millis(300));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        tick.tick().await;
         loop {
             tick.tick().await;
+            if !debounce.is_dirty() {
+                continue;
+            }
             let e = debounce.clone();
-            match blocking(move || e.commit_if_dirty()).await {
-                Ok(()) => {}
-                Err((_, e)) => eprintln!("commit: {e}"),
+            if let Err((_, e)) = blocking(move || e.commit_if_dirty()).await {
+                eprintln!("commit: {e}");
             }
         }
     });
@@ -65,16 +69,30 @@ async fn main() {
         .route("/delete", post(delete))
         .route("/search", post(search))
         .route("/complete", post(complete))
-        .layer(DefaultBodyLimit::disable())
+        .layer(DefaultBodyLimit::max(32 * 1024 * 1024))
         .with_state(App(engine.clone()));
     let listener = TcpListener::bind(args.bind).await.expect("bind");
     axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            let _ = tokio::signal::ctrl_c().await;
-            let _ = blocking(move || engine.commit_if_dirty()).await;
-        })
+        .with_graceful_shutdown(shutdown_signal(engine.clone()))
         .await
         .expect("serve");
+}
+
+async fn shutdown_signal(engine: Arc<Engine>) {
+    cfg_select! {
+        unix => {
+            let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                .expect("sigterm");
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term.recv() => {}
+            }
+        }
+        _ => {
+            let _ = tokio::signal::ctrl_c().await;
+        }
+    }
+    let _ = blocking(move || engine.commit_if_dirty()).await;
 }
 
 async fn health(State(App(engine)): State<App>) -> Json<serde_json::Value> {
@@ -89,28 +107,28 @@ async fn health(State(App(engine)): State<App>) -> Json<serde_json::Value> {
 #[derive(Deserialize)]
 struct IndexBody {
     docs: Vec<InDoc>,
+    commit: bool,
 }
 
 async fn index(
     State(App(engine)): State<App>,
     Json(body): Json<IndexBody>,
 ) -> Result<StatusCode, Reject> {
-    let commit = body.docs.len() > 1;
-    blocking(move || engine.index_docs(body.docs, commit)).await?;
+    blocking(move || engine.index_docs(body.docs, body.commit)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
 struct DeleteBody {
     page_ids: Vec<u64>,
+    commit: bool,
 }
 
 async fn delete(
     State(App(engine)): State<App>,
     Json(body): Json<DeleteBody>,
 ) -> Result<StatusCode, Reject> {
-    let commit = body.page_ids.len() > 1;
-    blocking(move || engine.delete(&body.page_ids, commit)).await?;
+    blocking(move || engine.delete(&body.page_ids, body.commit)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

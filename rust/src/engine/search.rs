@@ -1,7 +1,8 @@
 use tantivy::Term;
 use tantivy::collector::{Count, TopDocs};
 use tantivy::query::{
-    BooleanQuery, BoostQuery, FuzzyTermQuery, Occur, Query, QueryParser, TermQuery, TermSetQuery,
+    BooleanQuery, BoostQuery, EmptyQuery, FuzzyTermQuery, Occur, Query, QueryParser, TermQuery,
+    TermSetQuery,
 };
 use tantivy::schema::{IndexRecordOption, TantivyDocument, Value};
 use tantivy::snippet::SnippetGenerator;
@@ -109,7 +110,7 @@ impl Engine {
                 ));
             }
         } else if clauses.is_empty() {
-            return Box::new(tantivy::query::EmptyQuery);
+            return Box::new(EmptyQuery);
         }
         Box::new(BooleanQuery::new(clauses))
     }
@@ -125,16 +126,23 @@ impl Engine {
     }
 
     pub fn search(&self, req: SearchRequest) -> tantivy::Result<SearchResponse> {
-        let limit = req.limit.max(1).min(100);
+        let limit = req.limit.max(1);
         let offset = req.offset;
         let searcher = self.reader.searcher();
         let mut analyzer = folder(&self.index);
+        let q_empty = req.query.trim().is_empty();
         let mut query = self.full_query(&req, true, false, &mut analyzer);
         let (mut total, mut docs) = self.collect(&searcher, &*query, limit, offset)?;
-        if docs.is_empty() && !req.query.trim().is_empty() {
+        if docs.is_empty() && !q_empty {
             let multi = req.query.split_whitespace().nth(1).is_some();
             query = self.full_query(&req, !multi, !multi, &mut analyzer);
             (total, docs) = self.collect(&searcher, &*query, limit, offset)?;
+        }
+        if docs.is_empty() {
+            return Ok(SearchResponse {
+                hits: vec![],
+                total,
+            });
         }
         let mut snippet = SnippetGenerator::create(&searcher, &*query, self.fields.text)?;
         snippet.set_max_num_chars(180);
@@ -158,16 +166,12 @@ impl Engine {
     }
 
     pub fn complete(&self, req: CompleteRequest) -> tantivy::Result<Vec<CompleteHit>> {
-        let prefix = req.prefix.trim();
-        if prefix.is_empty() {
-            return Ok(vec![]);
-        }
-        let limit = req.limit.max(1).min(50);
         let mut analyzer = folder(&self.index);
-        let folded = fold_text(&mut analyzer, prefix);
+        let folded = fold_text(&mut analyzer, req.prefix.trim());
         if folded.is_empty() {
             return Ok(vec![]);
         }
+        let limit = req.limit.clamp(1, 50);
         let searcher = self.reader.searcher();
         let term = Term::from_field_text(self.fields.title_raw, &folded);
         let run = |dist: u8| {
