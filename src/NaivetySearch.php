@@ -4,6 +4,7 @@ namespace MediaWiki\Extension\NaivetySearch;
 
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Status\Status;
+use MediaWiki\Title\Title;
 use PaginatingSearchEngine;
 use SearchEngine;
 use SearchSuggestionSet;
@@ -39,7 +40,7 @@ class NaivetySearch extends SearchEngine implements PaginatingSearchEngine
 		try {
 			$data = $this->client->search([
 				"query" => $query,
-				"namespaces" => $this->namespaces ?? [],
+				"namespaces" => $this->namespaces,
 				"intitle" => $intitle,
 				"incategory" => $incategory,
 				"hastemplate" => $hastemplate,
@@ -56,6 +57,7 @@ class NaivetySearch extends SearchEngine implements PaginatingSearchEngine
 			$hits,
 			$this->offset + count($hits) < $total,
 			$total,
+			$intitle || $incategory || $hastemplate,
 		);
 	}
 
@@ -68,7 +70,7 @@ class NaivetySearch extends SearchEngine implements PaginatingSearchEngine
 		try {
 			$hits = $this->client->complete([
 				"prefix" => $search,
-				"namespaces" => $this->namespaces ?? [],
+				"namespaces" => $this->namespaces,
 				"limit" => $this->limit,
 			]);
 		} catch (\Throwable $e) {
@@ -77,7 +79,7 @@ class NaivetySearch extends SearchEngine implements PaginatingSearchEngine
 		}
 		$titles = [];
 		foreach ($hits as $hit) {
-			$title = \MediaWiki\Title\Title::makeTitleSafe(
+			$title = Title::makeTitleSafe(
 				(int) $hit["namespace"],
 				strtr((string) $hit["title"], " ", "_"),
 			);
