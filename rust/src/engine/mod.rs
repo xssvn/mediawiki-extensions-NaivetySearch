@@ -74,7 +74,7 @@ impl Default for SearchRequest {
             incategory: Vec::new(),
             hastemplate: Vec::new(),
             offset: 0,
-            limit: 20,
+            limit: default_limit(),
         }
     }
 }

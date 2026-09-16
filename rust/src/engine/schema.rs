@@ -1,14 +1,13 @@
 use tantivy::Index;
 use tantivy::schema::{
-    FAST, Field, INDEXED, IndexRecordOption, NumericOptions, STORED, Schema, TextFieldIndexing,
-    TextOptions,
+    FAST, Field, INDEXED, IndexRecordOption, NumericOptions, Schema, TextFieldIndexing, TextOptions,
 };
 use tantivy::tokenizer::{
     AsciiFoldingFilter, Language, LowerCaser, RawTokenizer, RemoveLongFilter, SimpleTokenizer,
     Stemmer, TextAnalyzer, TokenStream,
 };
 
-pub const SCHEMA_VERSION: &str = "2";
+pub const SCHEMA_VERSION: &str = "3";
 pub const HEAP: usize = 32_000_000;
 
 #[derive(Clone, Copy)]
@@ -55,19 +54,21 @@ pub fn build_schema() -> Schema {
     let stored = TextOptions::default()
         .set_indexing_options(wiki.clone())
         .set_stored();
-    let indexed = TextOptions::default().set_indexing_options(wiki);
+    let indexed = TextOptions::default().set_indexing_options(wiki.clone());
     let keyword = TextOptions::default().set_indexing_options(fold_idx);
-    let num = NumericOptions::default()
-        .set_indexed()
-        .set_fast()
-        .set_stored();
-    b.add_u64_field("page_id", INDEXED | FAST | STORED);
+    let num = NumericOptions::default().set_indexed().set_fast();
+    b.add_u64_field("page_id", INDEXED | FAST);
     b.add_i64_field("namespace", num);
-    b.add_text_field("title", stored.clone());
+    b.add_text_field(
+        "title",
+        TextOptions::default()
+            .set_indexing_options(wiki)
+            .set_fast(None),
+    );
     b.add_text_field("title_raw", keyword.clone());
     b.add_text_field("redirect", stored.clone());
-    b.add_text_field("text", stored);
-    b.add_text_field("opening_text", indexed.clone());
+    b.add_text_field("text", indexed.clone());
+    b.add_text_field("opening_text", stored);
     b.add_text_field("heading", indexed);
     b.add_text_field("category", keyword.clone());
     b.add_text_field("template", keyword);

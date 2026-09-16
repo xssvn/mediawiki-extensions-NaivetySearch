@@ -115,16 +115,6 @@ impl Engine {
         Box::new(BooleanQuery::new(clauses))
     }
 
-    fn collect(
-        &self,
-        searcher: &tantivy::Searcher,
-        query: &dyn Query,
-        limit: usize,
-        offset: usize,
-    ) -> tantivy::Result<(usize, Vec<(f32, tantivy::DocAddress)>)> {
-        searcher.search(query, &(Count, incoming_top(limit, offset)))
-    }
-
     pub fn search(&self, req: SearchRequest) -> tantivy::Result<SearchResponse> {
         let limit = req.limit.max(1);
         let offset = req.offset;
@@ -132,11 +122,12 @@ impl Engine {
         let mut analyzer = folder(&self.index);
         let q_empty = req.query.trim().is_empty();
         let mut query = self.full_query(&req, true, false, &mut analyzer);
-        let (mut total, mut docs) = self.collect(&searcher, &*query, limit, offset)?;
+        let (mut total, mut docs) =
+            searcher.search(&*query, &(Count, incoming_top(limit, offset)))?;
         if docs.is_empty() && !q_empty {
             let multi = req.query.split_whitespace().nth(1).is_some();
             query = self.full_query(&req, !multi, !multi, &mut analyzer);
-            (total, docs) = self.collect(&searcher, &*query, limit, offset)?;
+            (total, docs) = searcher.search(&*query, &(Count, incoming_top(limit, offset)))?;
         }
         if docs.is_empty() {
             return Ok(SearchResponse {
@@ -144,13 +135,13 @@ impl Engine {
                 total,
             });
         }
-        let mut snippet = SnippetGenerator::create(&searcher, &*query, self.fields.text)?;
+        let mut snippet = SnippetGenerator::create(&searcher, &*query, self.fields.opening_text)?;
         snippet.set_max_num_chars(180);
         let qfold = fold_text(&mut analyzer, req.query.trim());
         let mut hits = Vec::with_capacity(docs.len());
         for (score, addr) in docs {
+            let (page_id, namespace, title) = ids(&searcher, addr);
             let doc: TantivyDocument = searcher.doc(addr)?;
-            let (page_id, namespace, title) = stored(&doc, &self.fields);
             let redirected_from =
                 redirected_from(&mut analyzer, &qfold, &title, &doc, self.fields.redirect);
             hits.push(Hit {
@@ -191,8 +182,7 @@ impl Engine {
         }
         let mut hits = Vec::with_capacity(docs.len());
         for (_score, addr) in docs {
-            let doc: TantivyDocument = searcher.doc(addr)?;
-            let (page_id, namespace, title) = stored(&doc, &self.fields);
+            let (page_id, namespace, title) = ids(&searcher, addr);
             hits.push(CompleteHit {
                 page_id,
                 namespace,
@@ -214,24 +204,28 @@ fn incoming_top(
                 .u64("incoming_links")
                 .expect("incoming_links")
                 .first_or_default_col(0);
-            move |doc, score| score * (2u64.saturating_add(col.get_val(doc)) as f32).log2()
+            move |doc, score| score * (2.0 + col.get_val(doc) as f32).log2()
         },
     )
 }
 
-fn stored(doc: &TantivyDocument, fields: &super::schema::Fields) -> (u64, i64, String) {
-    (
-        doc.get_first(fields.page_id)
-            .and_then(|v| v.as_u64())
-            .expect("page_id"),
-        doc.get_first(fields.namespace)
-            .and_then(|v| v.as_i64())
-            .expect("namespace"),
-        doc.get_first(fields.title)
-            .and_then(|v| v.as_str())
-            .expect("title")
-            .to_owned(),
-    )
+fn ids(searcher: &tantivy::Searcher, addr: tantivy::DocAddress) -> (u64, i64, String) {
+    let ff = searcher.segment_reader(addr.segment_ord).fast_fields();
+    let page_id = ff
+        .u64("page_id")
+        .expect("page_id")
+        .first(addr.doc_id)
+        .expect("page_id");
+    let namespace = ff
+        .i64("namespace")
+        .expect("namespace")
+        .first(addr.doc_id)
+        .expect("namespace");
+    let col = ff.str("title").expect("title").expect("title");
+    let ord = col.ords().first(addr.doc_id).expect("title");
+    let mut title = String::new();
+    col.ord_to_str(ord, &mut title).expect("title");
+    (page_id, namespace, title)
 }
 
 fn redirected_from(
