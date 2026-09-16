@@ -16,12 +16,20 @@ class Client
 
 	public function index(array $docs, bool $commit = false): void
 	{
-		$this->post("/index", ["docs" => $docs, "commit" => $commit], max($this->timeout, 60));
+		$this->post(
+			"/index",
+			["docs" => $docs, "commit" => $commit],
+			max($this->timeout, 60),
+		);
 	}
 
 	public function delete(array $pageIds, bool $commit = false): void
 	{
-		$this->post("/delete", ["page_ids" => $pageIds, "commit" => $commit], max($this->timeout, 60));
+		$this->post(
+			"/delete",
+			["page_ids" => $pageIds, "commit" => $commit],
+			max($this->timeout, 60),
+		);
 	}
 
 	public function search(array $body): array
@@ -59,12 +67,17 @@ class Client
 		return $data;
 	}
 
-	private function post(string $path, array $body, ?int $timeout = null): array
-	{
+	private function post(
+		string $path,
+		array $body,
+		?int $timeout = null,
+	): array {
 		$timeout ??= $this->timeout;
 		$json = FormatJson::encode($body, false, FormatJson::UTF8_OK);
 		if (!is_string($json)) {
-			throw new RuntimeException("JSON encode failed: " . json_last_error_msg());
+			throw new RuntimeException(
+				"JSON encode failed: " . json_last_error_msg(),
+			);
 		}
 		$req = $this->http->create(
 			$this->server . $path,

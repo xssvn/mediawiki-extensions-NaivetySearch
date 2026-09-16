@@ -39,7 +39,10 @@ class DocumentBuilder
 		$dbr = $this->db->getReplicaDatabase();
 		$ns = $title->getNamespace();
 		$redirects = [];
-		foreach ($title->getRedirectsHere($ns === NS_MAIN ? NS_MAIN : null) as $redir) {
+		foreach (
+			$title->getRedirectsHere($ns === NS_MAIN ? NS_MAIN : null)
+			as $redir
+		) {
 			$rns = $redir->getNamespace();
 			// Talk/user redirects would otherwise rank as title matches.
 			if ($rns === NS_MAIN || $rns === $ns) {
