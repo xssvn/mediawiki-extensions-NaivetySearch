@@ -34,12 +34,12 @@ class Client
 
 	public function search(array $body): array
 	{
-		return $this->post("/search", $body);
+		return $this->post("/search", $body, $this->timeout);
 	}
 
 	public function complete(array $body): array
 	{
-		return $this->post("/complete", $body);
+		return $this->post("/complete", $body, $this->timeout);
 	}
 
 	public function health(): array
@@ -67,12 +67,8 @@ class Client
 		return $data;
 	}
 
-	private function post(
-		string $path,
-		array $body,
-		?int $timeout = null,
-	): array {
-		$timeout ??= $this->timeout;
+	private function post(string $path, array $body, int $timeout): array
+	{
 		$json = FormatJson::encode($body, false, FormatJson::UTF8_OK);
 		if (!is_string($json)) {
 			throw new RuntimeException(
@@ -99,7 +95,7 @@ class Client
 			);
 		}
 		$code = $req->getStatus();
-		if ($code === 204 || $req->getContent() === "") {
+		if ($code === 204) {
 			return [];
 		}
 		if ($code < 200 || $code >= 300) {

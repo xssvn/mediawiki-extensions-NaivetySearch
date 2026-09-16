@@ -22,7 +22,7 @@ class IndexJob extends Job implements GenericParameterJob
 	{
 		$services = MediaWikiServices::getInstance();
 		$client = $services->get("NaivetySearch.Client");
-		$ids = array_map("intval", $this->params["page_ids"] ?? []);
+		$ids = array_map("intval", $this->params["page_ids"]);
 		if ($ids === []) {
 			return true;
 		}

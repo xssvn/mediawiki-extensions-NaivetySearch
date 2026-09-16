@@ -33,8 +33,7 @@ class DocumentBuilder
 		);
 		$templates = [];
 		foreach ($fields["template"] ?? [] as $t) {
-			$tt = Title::newFromText($t);
-			$templates[] = $tt ? $tt->getText() : $t;
+			$templates[] = Title::newFromText($t)->getText();
 		}
 		$dbr = $this->db->getReplicaDatabase();
 		$ns = $title->getNamespace();
@@ -60,10 +59,6 @@ class DocumentBuilder
 			])
 			->caller(__METHOD__)
 			->fetchField();
-		$heading = $fields["heading"] ?? [];
-		if (is_string($heading)) {
-			$heading = $heading === "" ? [] : [$heading];
-		}
 		return [
 			"page_id" => $id,
 			"namespace" => $ns,
@@ -71,7 +66,7 @@ class DocumentBuilder
 			"redirect" => $redirects,
 			"text" => (string) ($fields["text"] ?? ""),
 			"opening_text" => (string) ($fields["opening_text"] ?? ""),
-			"heading" => array_values($heading),
+			"heading" => array_values($fields["heading"] ?? []),
 			"category" => array_values($fields["category"] ?? []),
 			"template" => $templates,
 			"incoming_links" => $incoming,
