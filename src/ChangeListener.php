@@ -114,6 +114,6 @@ class ChangeListener implements
 		bool $created,
 		array $restoredPageIds,
 	): void {
-		$this->push($restoredPageIds ?: [$page->getId()]);
+		$this->push(array_keys($restoredPageIds));
 	}
 }
