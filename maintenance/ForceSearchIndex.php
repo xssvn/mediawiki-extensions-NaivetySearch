@@ -38,10 +38,13 @@ class ForceSearchIndex extends Maintenance
 		$from = (int) $this->getOption("from", 0);
 		$total = 0;
 		$batch = $this->getBatchSize();
+		$docBudget = 8 * 1024 * 1024;
 		do {
 			$got = 0;
 			$docs = [];
 			$deletes = [];
+			$docBytes = 0;
+			$pending = false;
 			foreach (
 				$dbr
 					->newSelectQueryBuilder()
@@ -63,16 +66,26 @@ class ForceSearchIndex extends Maintenance
 				$doc = $builder->build($page);
 				if ($doc) {
 					$docs[] = $doc;
+					$docBytes += strlen($doc["text"]) + 256;
+					if ($docBytes >= $docBudget) {
+						$client->index($docs, false);
+						$total += count($docs);
+						$docs = [];
+						$docBytes = 0;
+						$pending = true;
+					}
 				}
 			}
 			if ($deletes) {
-				$client->delete($deletes, !$docs);
+				$client->delete($deletes, !$docs && !$pending);
 			}
 			if ($docs) {
 				$client->index($docs, true);
 				$total += count($docs);
+			} elseif ($pending) {
+				$client->index([], true);
 			}
-			if ($docs || $deletes) {
+			if ($docs || $deletes || $pending) {
 				$this->output("$total indexed (page_id $from)\n");
 			}
 		} while ($got === $batch);
