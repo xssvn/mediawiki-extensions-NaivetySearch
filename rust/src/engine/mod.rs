@@ -190,20 +190,21 @@ impl Engine {
     }
 
     fn finish(&self, mut writer: MutexGuard<'_, IndexWriter>, commit: bool) -> tantivy::Result<()> {
+        self.dirty.store(true, Ordering::Relaxed);
         if !commit {
-            self.dirty.store(true, Ordering::Relaxed);
             return Ok(());
         }
-        writer
-            .commit()
-            .inspect_err(|_| self.dirty.store(true, Ordering::Relaxed))?;
+        writer.commit()?;
+        self.reader.reload()?;
         self.dirty.store(false, Ordering::Relaxed);
-        drop(writer);
-        self.reader.reload()
+        Ok(())
     }
 
     pub fn index_docs(&self, docs: Vec<InDoc>, commit: bool) -> tantivy::Result<()> {
         let writer = self.writer.lock().expect("writer");
+        if !docs.is_empty() {
+            self.dirty.store(true, Ordering::Relaxed);
+        }
         for d in docs {
             writer.delete_term(Term::from_field_u64(self.fields.page_id, d.page_id));
             writer.add_document(d.document(&self.fields))?;
@@ -223,15 +224,11 @@ impl Engine {
         if !self.dirty.load(Ordering::Relaxed) {
             return Ok(());
         }
-        let mut writer = self.writer.lock().expect("writer");
-        if !self.dirty.swap(false, Ordering::Relaxed) {
+        let writer = self.writer.lock().expect("writer");
+        if !self.dirty.load(Ordering::Relaxed) {
             return Ok(());
         }
-        writer
-            .commit()
-            .inspect_err(|_| self.dirty.store(true, Ordering::Relaxed))?;
-        drop(writer);
-        self.reader.reload()
+        self.finish(writer, true)
     }
 }
 
@@ -617,6 +614,98 @@ mod tests {
         e.commit_if_dirty().unwrap();
         assert!(!e.is_dirty());
         assert_eq!(search(&e, "scout").hits[0].title, "Scout");
+    }
+
+    #[test]
+    fn commit_state_and_reopen() {
+        let (dir, e) = engine();
+        assert!(!e.is_dirty());
+        e.commit_if_dirty().unwrap();
+        e.index_docs(vec![tower(1, "Scout", "A tower.", 1)], true)
+            .unwrap();
+        assert!(!e.is_dirty());
+        assert_eq!(e.num_docs(), 1);
+
+        e.delete(&[1], false).unwrap();
+        assert!(e.is_dirty());
+        assert_eq!(e.num_docs(), 1);
+        e.commit_if_dirty().unwrap();
+        assert!(!e.is_dirty());
+        assert_eq!(e.num_docs(), 0);
+
+        e.index_docs(vec![tower(2, "Sniper", "A tower.", 1)], false)
+            .unwrap();
+        e.commit_if_dirty().unwrap();
+        e.commit_if_dirty().unwrap();
+        assert!(!e.is_dirty());
+        drop(e);
+        let reopened = Engine::open(dir.path()).unwrap();
+        assert_eq!(reopened.num_docs(), 1);
+        assert_eq!(search(&reopened, "sniper").hits[0].page_id, 2);
+    }
+
+    #[test]
+    fn reload_failure_keeps_dirty_for_retry() {
+        for commit in [false, true] {
+            let (_dir, mut e) = engine();
+            let (broken_dir, broken) = engine();
+            let reader = e.reader.clone();
+            // separate metadata lets commit succeed while only reload fails
+            e.reader = broken.reader.clone();
+            fs::write(broken_dir.path().join("meta.json"), b"invalid json").unwrap();
+
+            let result = e.index_docs(vec![tower(1, "Scout", "A tower.", 1)], commit);
+            if commit {
+                assert!(result.is_err());
+            } else {
+                result.unwrap();
+                assert!(e.commit_if_dirty().is_err());
+            }
+            assert!(e.is_dirty());
+            assert!(e.commit_if_dirty().is_err());
+            assert!(e.is_dirty());
+
+            e.reader = reader;
+            e.commit_if_dirty().unwrap();
+            assert!(!e.is_dirty());
+            assert_eq!(e.num_docs(), 1);
+            assert_eq!(search(&e, "scout").hits[0].page_id, 1);
+        }
+    }
+
+    #[test]
+    fn concurrent_writes_and_commits() {
+        use std::sync::Barrier;
+        use std::thread;
+
+        let (dir, e) = engine();
+        let barrier = Barrier::new(3);
+        thread::scope(|scope| {
+            for commit in [false, true] {
+                let e = &e;
+                let barrier = &barrier;
+                scope.spawn(move || {
+                    for round in 0..16 {
+                        barrier.wait();
+                        let id = round * 2 + u64::from(commit);
+                        e.index_docs(vec![tower(id, "Scout", "A tower.", 1)], commit)
+                            .unwrap();
+                        barrier.wait();
+                    }
+                });
+            }
+            for round in 0..16 {
+                barrier.wait();
+                e.commit_if_dirty().unwrap();
+                barrier.wait();
+                e.commit_if_dirty().unwrap();
+                assert!(!e.is_dirty());
+                assert_eq!(e.num_docs(), (round + 1) * 2);
+            }
+        });
+        assert_eq!(e.num_docs(), 32);
+        drop(e);
+        assert_eq!(Engine::open(dir.path()).unwrap().num_docs(), 32);
     }
 
     #[test]
