@@ -4,10 +4,12 @@ use tantivy::schema::{
 };
 use tantivy::tokenizer::{
     AsciiFoldingFilter, Language, LowerCaser, RawTokenizer, RemoveLongFilter, SimpleTokenizer,
-    Stemmer, TextAnalyzer, TokenStream,
+    Stemmer, StopWordFilter, TextAnalyzer, TokenStream,
 };
 
-pub const SCHEMA_VERSION: &str = "3";
+pub const SCHEMA_VERSION: &str = "4";
+
+const STOP_WORDS: &[&str] = &["and", "or", "at", "the", "a", "an", "of", "to", "in", "on"];
 pub const HEAP: usize = 32_000_000;
 
 #[derive(Clone, Copy)]
@@ -83,6 +85,9 @@ pub fn register_tokenizers(index: &Index) {
             .filter(RemoveLongFilter::limit(40))
             .filter(LowerCaser)
             .filter(AsciiFoldingFilter)
+            .filter(StopWordFilter::remove(
+                STOP_WORDS.iter().map(|s| s.to_string()),
+            ))
             .filter(Stemmer::new(Language::English))
             .build(),
     );
@@ -100,10 +105,19 @@ pub fn folder(index: &Index) -> TextAnalyzer {
 }
 
 pub fn fold_text(analyzer: &mut TextAnalyzer, text: &str) -> String {
-    let mut stream = analyzer.token_stream(text);
+    let norm = normalize_exact(text);
+    let mut stream = analyzer.token_stream(&norm);
     if stream.advance() {
         stream.token().text.clone()
     } else {
         String::new()
     }
+}
+
+pub fn normalize_exact(text: &str) -> String {
+    text.replace(['&', '\u{FF06}'], " ")
+        .split_whitespace()
+        .filter(|w| !STOP_WORDS.iter().any(|s| w.eq_ignore_ascii_case(s)))
+        .collect::<Vec<_>>()
+        .join(" ")
 }

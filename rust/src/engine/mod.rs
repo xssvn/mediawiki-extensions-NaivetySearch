@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tantivy::schema::TantivyDocument;
 use tantivy::{Index, IndexReader, IndexWriter, ReloadPolicy, Term};
 
-use schema::{Fields, HEAP, build_schema, register_tokenizers};
+use schema::{Fields, HEAP, build_schema, normalize_exact, register_tokenizers};
 
 pub use schema::SCHEMA_VERSION;
 
@@ -118,10 +118,10 @@ impl InDoc {
         doc.add_u64(fields.page_id, self.page_id);
         doc.add_i64(fields.namespace, self.namespace);
         doc.add_text(fields.title, &self.title);
-        doc.add_text(fields.title_raw, &self.title);
+        doc.add_text(fields.title_raw, normalize_exact(&self.title));
         for r in &self.redirect {
             doc.add_text(fields.redirect, r);
-            doc.add_text(fields.title_raw, r);
+            doc.add_text(fields.title_raw, normalize_exact(r));
         }
         doc.add_text(fields.text, &self.text);
         doc.add_text(fields.opening_text, &self.opening_text);
@@ -129,10 +129,10 @@ impl InDoc {
             doc.add_text(fields.heading, h);
         }
         for c in &self.category {
-            doc.add_text(fields.category, c);
+            doc.add_text(fields.category, normalize_exact(c));
         }
         for t in &self.template {
-            doc.add_text(fields.template, t);
+            doc.add_text(fields.template, normalize_exact(t));
         }
         doc.add_u64(fields.incoming_links, self.incoming_links);
         doc
@@ -415,6 +415,67 @@ mod tests {
         e.index_docs(vec![tower(1, "Pokémon", "Gotta catch the tower.", 1)], true)
             .unwrap();
         assert_eq!(search(&e, "Pokemon").hits[0].title, "Pokémon");
+    }
+
+    #[test]
+    fn ampersand_and_equivalence() {
+        let (_dir, e) = engine();
+        e.index_docs(
+            vec![tower(1, "Sun & Moon Crate", "A crate from the event.", 1)],
+            true,
+        )
+        .unwrap();
+        for q in [
+            "sun & moon crate",
+            "sun and moon crate",
+            "sun moon crate",
+            "Sun Mo",
+            "sun m",
+        ] {
+            assert_eq!(
+                search(&e, q).hits[0].title,
+                "Sun & Moon Crate",
+                "query {q:?}"
+            );
+        }
+        for p in ["sun mo", "sun m", "sun and moon", "sun moon"] {
+            assert!(
+                complete(&e, p)
+                    .iter()
+                    .any(|h| h.title == "Sun & Moon Crate"),
+                "prefix {p:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn stop_words_equivalence() {
+        let (_dir, e) = engine();
+        e.index_docs(
+            vec![
+                tower(1, "The Hunt", "A seasonal event.", 1),
+                tower(2, "Battle at Dawn", "A morning map.", 1),
+                tower(3, "IT Help Desk", "Get help here.", 1),
+            ],
+            true,
+        )
+        .unwrap();
+        for (q, title) in [
+            ("hunt", "The Hunt"),
+            ("the hunt", "The Hunt"),
+            ("battle dawn", "Battle at Dawn"),
+            ("battle at dawn", "Battle at Dawn"),
+            ("it help", "IT Help Desk"),
+            ("it help desk", "IT Help Desk"),
+        ] {
+            assert_eq!(search(&e, q).hits[0].title, title, "query {q:?}");
+        }
+        for (p, title) in [("the hun", "The Hunt"), ("it h", "IT Help Desk")] {
+            assert!(
+                complete(&e, p).iter().any(|h| h.title == title),
+                "prefix {p:?}"
+            );
+        }
     }
 
     #[test]
