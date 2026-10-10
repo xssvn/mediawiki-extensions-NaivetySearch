@@ -1,6 +1,7 @@
 use tantivy::Index;
 use tantivy::schema::{
-    FAST, Field, INDEXED, IndexRecordOption, NumericOptions, Schema, TextFieldIndexing, TextOptions,
+    FAST, Field, INDEXED, IndexRecordOption, NumericOptions, STORED, Schema, TextFieldIndexing,
+    TextOptions,
 };
 use tantivy::tokenizer::{
     AsciiFoldingFilter, Language, LowerCaser, RawTokenizer, RemoveLongFilter, SimpleTokenizer,
@@ -58,14 +59,18 @@ pub fn build_schema() -> Schema {
         .set_stored();
     let indexed = TextOptions::default().set_indexing_options(wiki.clone());
     let keyword = TextOptions::default().set_indexing_options(fold_idx);
-    let num = NumericOptions::default().set_indexed().set_fast();
-    b.add_u64_field("page_id", INDEXED | FAST);
+    let num = NumericOptions::default()
+        .set_indexed()
+        .set_fast()
+        .set_stored();
+    b.add_u64_field("page_id", INDEXED | FAST | STORED);
     b.add_i64_field("namespace", num);
     b.add_text_field(
         "title",
         TextOptions::default()
             .set_indexing_options(wiki)
-            .set_fast(None),
+            .set_fast(None)
+            .set_stored(),
     );
     b.add_text_field("title_raw", keyword.clone());
     b.add_text_field("redirect", stored.clone());

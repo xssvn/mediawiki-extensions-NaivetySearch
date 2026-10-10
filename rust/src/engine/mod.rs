@@ -3,6 +3,8 @@ mod search;
 
 #[cfg(test)]
 mod benches;
+#[cfg(test)]
+mod hydration_benches;
 
 use std::fs;
 use std::path::Path;
@@ -283,6 +285,10 @@ mod tests {
     fn previous_schema_requires_reindex() {
         let (dir, e) = engine();
         drop(e);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("SCHEMA_VERSION")).unwrap(),
+            "4"
+        );
         fs::write(dir.path().join("SCHEMA_VERSION"), "3").unwrap();
         assert!(matches!(
             Engine::open(dir.path()),

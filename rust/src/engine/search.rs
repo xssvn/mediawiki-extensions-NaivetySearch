@@ -151,17 +151,27 @@ impl Engine {
         }
         let mut snippet = SnippetGenerator::create(&searcher, &*query, self.fields.opening_text)?;
         snippet.set_max_num_chars(180);
-        let mut ids = id_reader(&searcher);
         let mut hits = Vec::with_capacity(docs.len());
         for (score, addr) in docs {
-            let (page_id, namespace, title) = ids(addr);
             let doc: TantivyDocument = searcher.doc(addr)?;
+            let page_id = doc
+                .get_first(self.fields.page_id)
+                .and_then(|v| v.as_u64())
+                .expect("page_id");
+            let namespace = doc
+                .get_first(self.fields.namespace)
+                .and_then(|v| v.as_i64())
+                .expect("namespace");
+            let title = doc
+                .get_first(self.fields.title)
+                .and_then(|v| v.as_str())
+                .expect("title");
             let redirected_from =
-                redirected_from(&mut analyzer, &qfold, &title, &doc, self.fields.redirect);
+                redirected_from(&mut analyzer, &qfold, title, &doc, self.fields.redirect);
             hits.push(Hit {
                 page_id,
                 namespace,
-                title,
+                title: title.to_owned(),
                 score,
                 snippet: snippet.snippet_from_doc(&doc).to_html(),
                 redirected_from,
@@ -265,6 +275,11 @@ fn redirected_from(
         .filter_map(|v| v.as_str())
         .find(|r| fold_text(analyzer, r).starts_with(qfold))
         .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod search_benches {
+    include!("search_benches.rs");
 }
 
 #[cfg(test)]
