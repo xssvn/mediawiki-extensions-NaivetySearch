@@ -12,7 +12,7 @@ use super::schema::{fold_text, folder};
 use super::{CompleteHit, CompleteRequest, Engine, Hit, SearchRequest, SearchResponse};
 
 impl Engine {
-    fn ns_query(&self, namespaces: &[i64]) -> Option<Box<dyn Query>> {
+    pub(super) fn ns_query(&self, namespaces: &[i64]) -> Option<Box<dyn Query>> {
         if namespaces.is_empty() {
             return None;
         }
@@ -84,7 +84,7 @@ impl Engine {
         p
     }
 
-    fn full_query(
+    pub(super) fn full_query(
         &self,
         req: &SearchRequest,
         conjunction: bool,
@@ -265,7 +265,7 @@ pub(super) fn id_reader(
     }
 }
 
-fn redirected_from(
+pub(super) fn redirected_from(
     analyzer: &mut TextAnalyzer,
     qfold: &str,
     title: &str,
@@ -279,148 +279,4 @@ fn redirected_from(
         .filter_map(|v| v.as_str())
         .find(|r| fold_text(analyzer, r).starts_with(qfold))
         .map(str::to_owned)
-}
-
-#[cfg(test)]
-mod search_benches {
-    include!("search_benches.rs");
-}
-
-#[cfg(test)]
-mod tests {
-    use tempfile::TempDir;
-
-    use super::super::InDoc;
-    use super::*;
-
-    fn fixture() -> (TempDir, Engine) {
-        let dir = TempDir::new().unwrap();
-        let engine = Engine::open(dir.path()).unwrap();
-        let docs = [16_777_216, 16_777_217, u64::MAX - 1, u64::MAX, 0, 1]
-            .into_iter()
-            .enumerate()
-            .map(|(id, links)| {
-                serde_json::from_value::<InDoc>(serde_json::json!({
-                    "page_id": id,
-                    "namespace": id % 2,
-                    "title": format!("Scout {id}"),
-                    "redirect": if id % 2 == 0 {
-                        vec![format!("Scouting {id}"), format!("Scout alias {id}")]
-                    } else {
-                        vec![]
-                    },
-                    "incoming_links": links,
-                }))
-                .unwrap()
-            })
-            .collect();
-        engine.index_docs(docs, true).unwrap();
-        (dir, engine)
-    }
-
-    #[test]
-    fn pagination_boundaries_and_zero_limit() {
-        let (_dir, engine) = fixture();
-        for (limit, offset) in [(500, 0), (500, 9_500), (1, 9_999), (0, 9_999), (0, 0)] {
-            let result = engine
-                .search(SearchRequest {
-                    query: "scout".into(),
-                    limit,
-                    offset,
-                    ..Default::default()
-                })
-                .unwrap();
-            assert_eq!(result.total, 6);
-            assert_eq!(
-                result.hits.len(),
-                limit.max(1).min(6usize.saturating_sub(offset))
-            );
-        }
-    }
-
-    #[test]
-    fn pagination_rejects_excessive_limits_windows_and_overflow() {
-        let (_dir, engine) = fixture();
-        for (limit, offset, message) in [
-            (501, 0, "limit must not exceed 500"),
-            (usize::MAX, 0, "limit must not exceed 500"),
-            (1, 10_000, "offset + limit must not exceed 10000"),
-            (0, 10_000, "offset + limit must not exceed 10000"),
-            (500, 9_501, "offset + limit must not exceed 10000"),
-            (1, usize::MAX, "offset + limit overflows usize"),
-            (0, usize::MAX, "offset + limit overflows usize"),
-            (500, usize::MAX - 499, "offset + limit overflows usize"),
-        ] {
-            let result = engine.search(SearchRequest {
-                limit,
-                offset,
-                ..Default::default()
-            });
-            assert!(
-                matches!(result, Err(TantivyError::InvalidArgument(ref error)) if error.contains(message)),
-                "limit={limit}, offset={offset}: {result:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn completion_preserves_uniform_scores_aliases_and_popularity_ties() {
-        let (_dir, engine) = fixture();
-        assert!(engine.index.schema().get_field("incoming_links").is_err());
-        let searcher = engine.reader.searcher();
-        let mut ids = id_reader(&searcher);
-        for segment in searcher.segment_readers() {
-            let boosts = segment.fast_fields().f64("incoming_boost").unwrap();
-            for (id, links) in [16_777_216, 16_777_217, u64::MAX - 1, u64::MAX, 0, 1]
-                .into_iter()
-                .enumerate()
-            {
-                assert_eq!(
-                    boosts.first(id as u32).unwrap(),
-                    (2.0 + links as f32).log2() as f64
-                );
-            }
-        }
-        for (prefix, dist) in [("s", 0), ("scout", 0), ("scuot", 1)] {
-            for namespaces in [vec![], vec![0], vec![0, 1, 1]] {
-                let mut clauses: Vec<(Occur, Box<dyn Query>)> = vec![(
-                    Occur::Must,
-                    Box::new(FuzzyTermQuery::new_prefix(
-                        Term::from_field_text(engine.fields.title_raw, prefix),
-                        dist,
-                        true,
-                    )),
-                )];
-                if let Some(ns) = engine.ns_query(&namespaces) {
-                    clauses.push((Occur::Must, ns));
-                }
-                let query = BooleanQuery::new(clauses);
-                let scored = searcher
-                    .search(&query, &TopDocs::with_limit(50).order_by_score())
-                    .unwrap();
-                let factor = if namespaces.is_empty() { 1.0 } else { 2.0 };
-                assert!(scored.iter().all(|(score, _)| *score == factor));
-                let expected = searcher
-                    .search(&query, &incoming_top(50, 0))
-                    .unwrap()
-                    .into_iter()
-                    .map(|(_, addr)| ids(addr).0)
-                    .collect::<Vec<_>>();
-                let actual = engine
-                    .complete(CompleteRequest {
-                        prefix: prefix.into(),
-                        namespaces,
-                        limit: 50,
-                    })
-                    .unwrap()
-                    .into_iter()
-                    .map(|hit| hit.page_id)
-                    .collect::<Vec<_>>();
-                assert_eq!(actual, expected);
-                if actual.len() == 6 {
-                    assert_eq!(actual, [2, 3, 0, 1, 5, 4]);
-                }
-            }
-        }
-    }
 }

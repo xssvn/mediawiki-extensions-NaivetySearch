@@ -136,36 +136,3 @@ pub fn normalize_exact(text: &str) -> String {
     }
     normalized
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    mod text_benches {
-        include!("text_benches.rs");
-    }
-
-    #[test]
-    fn normalization_preserves_exact_terms() {
-        let words = [
-            "", "Scout", "THE", "and", "IT", "Pokémon", "Ｃafé", "a&b", "AT&T",
-        ];
-        let separators = [
-            "", " ", "  ", "\t\n", "&", "＆", "\u{a0}", "\u{2003}", "\u{3000}",
-        ];
-        for left in words {
-            for right in words {
-                for separator in separators {
-                    let text = format!(" {left}{separator}{right} ");
-                    let expected = text
-                        .replace(['&', '\u{FF06}'], " ")
-                        .split_whitespace()
-                        .filter(|w| !STOP_WORDS.iter().any(|s| w.eq_ignore_ascii_case(s)))
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    assert_eq!(normalize_exact(&text), expected, "{text:?}");
-                }
-            }
-        }
-    }
-}
