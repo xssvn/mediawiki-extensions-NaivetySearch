@@ -1,6 +1,9 @@
 mod schema;
 mod search;
 
+#[cfg(test)]
+mod benches;
+
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -301,6 +304,76 @@ mod tests {
     }
 
     #[test]
+    fn pagination_does_not_retry_matching_query() {
+        let (_dir, e) = engine();
+        e.index_docs(
+            vec![
+                tower(1, "Golden Minigunner", "A tower.", 1),
+                tower(2, "Golden Scout", "A tower.", 1),
+            ],
+            true,
+        )
+        .unwrap();
+        let response = e
+            .search(SearchRequest {
+                query: "golden minigunner".into(),
+                offset: 1,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(response.total, 1);
+        assert!(response.hits.is_empty());
+    }
+
+    #[test]
+    fn ids_across_segments_and_reload() {
+        let (_dir, e) = engine();
+        for batch in 0..3 {
+            e.index_docs(
+                (1 + batch * 3..=3 + batch * 3)
+                    .map(|id| InDoc {
+                        namespace: (id % 2) as i64,
+                        ..tower(id, &format!("Tower {id}"), "A tower.", id)
+                    })
+                    .collect(),
+                true,
+            )
+            .unwrap();
+        }
+        assert!(e.reader.searcher().segment_readers().len() > 1);
+        let response = search(&e, "tower");
+        assert_eq!(response.hits.len(), 9);
+        for hit in response.hits {
+            assert_eq!(hit.namespace, (hit.page_id % 2) as i64);
+            assert_eq!(hit.title, format!("Tower {}", hit.page_id));
+        }
+        let hits = e
+            .complete(CompleteRequest {
+                prefix: "tower".into(),
+                namespaces: vec![],
+                limit: 10,
+            })
+            .unwrap();
+        assert_eq!(hits.len(), 9);
+        for hit in hits {
+            assert_eq!(hit.namespace, (hit.page_id % 2) as i64);
+            assert_eq!(hit.title, format!("Tower {}", hit.page_id));
+        }
+        e.index_docs(
+            vec![InDoc {
+                namespace: 12,
+                ..tower(1, "Tower Updated", "A tower.", 1)
+            }],
+            true,
+        )
+        .unwrap();
+        let hit = &search(&e, "updated").hits[0];
+        assert_eq!((hit.page_id, hit.namespace), (1, 12));
+        assert_eq!(hit.title, "Tower Updated");
+        assert_eq!(e.num_docs(), 9);
+    }
+
+    #[test]
     fn zero_hit_or_retry() {
         let (_dir, e) = engine();
         e.index_docs(
@@ -362,7 +435,7 @@ mod tests {
         let (_dir, e) = engine();
         e.index_docs(
             vec![InDoc {
-                redirect: vec!["GM".into(), "Minigunner Gold".into()],
+                redirect: vec!["Unrelated".into(), "GM".into(), "Minigunner Gold".into()],
                 ..tower(
                     1,
                     "Golden Minigunner",
@@ -376,6 +449,7 @@ mod tests {
         let r = search(&e, "GM");
         assert_eq!(r.hits[0].title, "Golden Minigunner");
         assert_eq!(r.hits[0].redirected_from.as_deref(), Some("GM"));
+        assert_eq!(search(&e, "fires").hits[0].redirected_from, None);
         assert_eq!(
             search(&e, "Golden Minigunner").hits[0].redirected_from,
             None

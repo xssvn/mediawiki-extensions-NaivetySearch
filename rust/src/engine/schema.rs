@@ -115,9 +115,44 @@ pub fn fold_text(analyzer: &mut TextAnalyzer, text: &str) -> String {
 }
 
 pub fn normalize_exact(text: &str) -> String {
-    text.replace(['&', '\u{FF06}'], " ")
-        .split_whitespace()
-        .filter(|w| !STOP_WORDS.iter().any(|s| w.eq_ignore_ascii_case(s)))
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut normalized = String::with_capacity(text.len());
+    for word in text.split(|c: char| c.is_whitespace() || matches!(c, '&' | '\u{FF06}')) {
+        if word.is_empty() || STOP_WORDS.iter().any(|s| word.eq_ignore_ascii_case(s)) {
+            continue;
+        }
+        if !normalized.is_empty() {
+            normalized.push(' ');
+        }
+        normalized.push_str(word);
+    }
+    normalized
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalization_preserves_exact_terms() {
+        let words = [
+            "", "Scout", "THE", "and", "IT", "Pokémon", "Ｃafé", "a&b", "AT&T",
+        ];
+        let separators = [
+            "", " ", "  ", "\t\n", "&", "＆", "\u{a0}", "\u{2003}", "\u{3000}",
+        ];
+        for left in words {
+            for right in words {
+                for separator in separators {
+                    let text = format!(" {left}{separator}{right} ");
+                    let expected = text
+                        .replace(['&', '\u{FF06}'], " ")
+                        .split_whitespace()
+                        .filter(|w| !STOP_WORDS.iter().any(|s| w.eq_ignore_ascii_case(s)))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    assert_eq!(normalize_exact(&text), expected, "{text:?}");
+                }
+            }
+        }
+    }
 }

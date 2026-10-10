@@ -90,19 +90,19 @@ impl Engine {
         conjunction: bool,
         fuzzy: bool,
         analyzer: &mut TextAnalyzer,
+        qfold: &str,
     ) -> Box<dyn Query> {
         let mut clauses = self.filters(req, analyzer);
         let q = req.query.trim();
         if !q.is_empty() {
             let (parsed, _) = self.query_parser(conjunction, fuzzy).parse_query_lenient(q);
             clauses.push((Occur::Must, parsed));
-            let folded = fold_text(analyzer, q);
-            if !folded.is_empty() {
+            if !qfold.is_empty() {
                 clauses.push((
                     Occur::Should,
                     Box::new(BoostQuery::new(
                         Box::new(TermQuery::new(
-                            Term::from_field_text(self.fields.title_raw, &folded),
+                            Term::from_field_text(self.fields.title_raw, qfold),
                             IndexRecordOption::Basic,
                         )),
                         4.0,
@@ -121,12 +121,13 @@ impl Engine {
         let searcher = self.reader.searcher();
         let mut analyzer = folder(&self.index);
         let q_empty = req.query.trim().is_empty();
-        let mut query = self.full_query(&req, true, false, &mut analyzer);
+        let qfold = fold_text(&mut analyzer, req.query.trim());
+        let mut query = self.full_query(&req, true, false, &mut analyzer, &qfold);
         let (mut total, mut docs) =
             searcher.search(&*query, &(Count, incoming_top(limit, offset)))?;
-        if docs.is_empty() && !q_empty {
+        if total == 0 && !q_empty {
             let multi = req.query.split_whitespace().nth(1).is_some();
-            query = self.full_query(&req, !multi, !multi, &mut analyzer);
+            query = self.full_query(&req, !multi, !multi, &mut analyzer, &qfold);
             (total, docs) = searcher.search(&*query, &(Count, incoming_top(limit, offset)))?;
         }
         if docs.is_empty() {
@@ -137,10 +138,10 @@ impl Engine {
         }
         let mut snippet = SnippetGenerator::create(&searcher, &*query, self.fields.opening_text)?;
         snippet.set_max_num_chars(180);
-        let qfold = fold_text(&mut analyzer, req.query.trim());
+        let mut ids = id_reader(&searcher);
         let mut hits = Vec::with_capacity(docs.len());
         for (score, addr) in docs {
-            let (page_id, namespace, title) = ids(&searcher, addr);
+            let (page_id, namespace, title) = ids(addr);
             let doc: TantivyDocument = searcher.doc(addr)?;
             let redirected_from =
                 redirected_from(&mut analyzer, &qfold, &title, &doc, self.fields.redirect);
@@ -177,12 +178,13 @@ impl Engine {
             searcher.search(&BooleanQuery::new(clauses), &incoming_top(limit, 0))
         };
         let mut docs = run(0)?;
-        if docs.is_empty() && folded.chars().count() >= 3 {
+        if docs.is_empty() && folded.chars().nth(2).is_some() {
             docs = run(1)?;
         }
+        let mut ids = id_reader(&searcher);
         let mut hits = Vec::with_capacity(docs.len());
         for (_score, addr) in docs {
-            let (page_id, namespace, title) = ids(&searcher, addr);
+            let (page_id, namespace, title) = ids(addr);
             hits.push(CompleteHit {
                 page_id,
                 namespace,
@@ -209,23 +211,27 @@ fn incoming_top(
     )
 }
 
-fn ids(searcher: &tantivy::Searcher, addr: tantivy::DocAddress) -> (u64, i64, String) {
-    let ff = searcher.segment_reader(addr.segment_ord).fast_fields();
-    let page_id = ff
-        .u64("page_id")
-        .expect("page_id")
-        .first(addr.doc_id)
-        .expect("page_id");
-    let namespace = ff
-        .i64("namespace")
-        .expect("namespace")
-        .first(addr.doc_id)
-        .expect("namespace");
-    let col = ff.str("title").expect("title").expect("title");
-    let ord = col.ords().first(addr.doc_id).expect("title");
-    let mut title = String::new();
-    col.ord_to_str(ord, &mut title).expect("title");
-    (page_id, namespace, title)
+pub(super) fn id_reader(
+    searcher: &tantivy::Searcher,
+) -> impl FnMut(tantivy::DocAddress) -> (u64, i64, String) {
+    let mut columns = vec![None; searcher.segment_readers().len()];
+    move |addr| {
+        let (page_ids, namespaces, titles) =
+            columns[addr.segment_ord as usize].get_or_insert_with(|| {
+                let ff = searcher.segment_reader(addr.segment_ord).fast_fields();
+                (
+                    ff.u64("page_id").expect("page_id"),
+                    ff.i64("namespace").expect("namespace"),
+                    ff.str("title").expect("title").expect("title"),
+                )
+            });
+        let page_id = page_ids.first(addr.doc_id).expect("page_id");
+        let namespace = namespaces.first(addr.doc_id).expect("namespace");
+        let ord = titles.ords().first(addr.doc_id).expect("title");
+        let mut title = String::new();
+        titles.ord_to_str(ord, &mut title).expect("title");
+        (page_id, namespace, title)
+    }
 }
 
 fn redirected_from(
@@ -239,6 +245,7 @@ fn redirected_from(
         return None;
     }
     doc.get_all(redirect)
-        .filter_map(|v| v.as_str().map(str::to_owned))
+        .filter_map(|v| v.as_str())
         .find(|r| fold_text(analyzer, r).starts_with(qfold))
+        .map(str::to_owned)
 }
