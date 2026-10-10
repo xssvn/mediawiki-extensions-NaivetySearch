@@ -105,7 +105,11 @@ pub fn folder(index: &Index) -> TextAnalyzer {
 }
 
 pub fn fold_text(analyzer: &mut TextAnalyzer, text: &str) -> String {
-    let norm = normalize_exact(text);
+    let mut norm = normalize_exact(text);
+    if norm.is_ascii() {
+        norm.make_ascii_lowercase();
+        return norm;
+    }
     let mut stream = analyzer.token_stream(&norm);
     if stream.advance() {
         stream.token().text.clone()
@@ -131,6 +135,10 @@ pub fn normalize_exact(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod text_benches {
+        include!("text_benches.rs");
+    }
 
     #[test]
     fn normalization_preserves_exact_terms() {
