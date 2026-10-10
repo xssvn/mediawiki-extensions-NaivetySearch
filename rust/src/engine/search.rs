@@ -1,4 +1,3 @@
-use tantivy::Term;
 use tantivy::collector::{Count, TopDocs};
 use tantivy::query::{
     BooleanQuery, BoostQuery, EmptyQuery, FuzzyTermQuery, Occur, Query, QueryParser, TermQuery,
@@ -7,6 +6,7 @@ use tantivy::query::{
 use tantivy::schema::{IndexRecordOption, TantivyDocument, Value};
 use tantivy::snippet::SnippetGenerator;
 use tantivy::tokenizer::TextAnalyzer;
+use tantivy::{Order, TantivyError, Term};
 
 use super::schema::{fold_text, folder};
 use super::{CompleteHit, CompleteRequest, Engine, Hit, SearchRequest, SearchResponse};
@@ -118,6 +118,19 @@ impl Engine {
     pub fn search(&self, req: SearchRequest) -> tantivy::Result<SearchResponse> {
         let limit = req.limit.max(1);
         let offset = req.offset;
+        if limit > 500 {
+            return Err(TantivyError::InvalidArgument(
+                "search limit must not exceed 500".into(),
+            ));
+        }
+        let window = offset.checked_add(limit).ok_or_else(|| {
+            TantivyError::InvalidArgument("search offset + limit overflows usize".into())
+        })?;
+        if window > 10_000 {
+            return Err(TantivyError::InvalidArgument(
+                "search offset + limit must not exceed 10000".into(),
+            ));
+        }
         let searcher = self.reader.searcher();
         let mut analyzer = folder(&self.index);
         let q_empty = req.query.trim().is_empty();
@@ -175,7 +188,11 @@ impl Engine {
                 Occur::Must,
                 Box::new(FuzzyTermQuery::new_prefix(term.clone(), dist, true)),
             ));
-            searcher.search(&BooleanQuery::new(clauses), &incoming_top(limit, 0))
+            searcher.search(
+                &BooleanQuery::new(clauses),
+                &TopDocs::with_limit(limit)
+                    .order_by_fast_field::<f64>("incoming_boost", Order::Desc),
+            )
         };
         let mut docs = run(0)?;
         if docs.is_empty() && folded.chars().nth(2).is_some() {
@@ -195,7 +212,7 @@ impl Engine {
     }
 }
 
-fn incoming_top(
+pub(super) fn incoming_top(
     limit: usize,
     offset: usize,
 ) -> impl tantivy::collector::Collector<Fruit = Vec<(f32, tantivy::DocAddress)>> {
@@ -203,10 +220,10 @@ fn incoming_top(
         move |segment_reader: &tantivy::SegmentReader| {
             let col = segment_reader
                 .fast_fields()
-                .u64("incoming_links")
-                .expect("incoming_links")
-                .first_or_default_col(0);
-            move |doc, score| score * (2.0 + col.get_val(doc) as f32).log2()
+                .f64("incoming_boost")
+                .expect("incoming_boost")
+                .first_or_default_col(1.0);
+            move |doc, score| score * col.get_val(doc) as f32
         },
     )
 }
@@ -248,4 +265,143 @@ fn redirected_from(
         .filter_map(|v| v.as_str())
         .find(|r| fold_text(analyzer, r).starts_with(qfold))
         .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::TempDir;
+
+    use super::super::InDoc;
+    use super::*;
+
+    fn fixture() -> (TempDir, Engine) {
+        let dir = TempDir::new().unwrap();
+        let engine = Engine::open(dir.path()).unwrap();
+        let docs = [16_777_216, 16_777_217, u64::MAX - 1, u64::MAX, 0, 1]
+            .into_iter()
+            .enumerate()
+            .map(|(id, links)| {
+                serde_json::from_value::<InDoc>(serde_json::json!({
+                    "page_id": id,
+                    "namespace": id % 2,
+                    "title": format!("Scout {id}"),
+                    "redirect": if id % 2 == 0 {
+                        vec![format!("Scouting {id}"), format!("Scout alias {id}")]
+                    } else {
+                        vec![]
+                    },
+                    "incoming_links": links,
+                }))
+                .unwrap()
+            })
+            .collect();
+        engine.index_docs(docs, true).unwrap();
+        (dir, engine)
+    }
+
+    #[test]
+    fn pagination_boundaries_and_zero_limit() {
+        let (_dir, engine) = fixture();
+        for (limit, offset) in [(500, 0), (500, 9_500), (1, 9_999), (0, 9_999), (0, 0)] {
+            let result = engine
+                .search(SearchRequest {
+                    query: "scout".into(),
+                    limit,
+                    offset,
+                    ..Default::default()
+                })
+                .unwrap();
+            assert_eq!(result.total, 6);
+            assert_eq!(
+                result.hits.len(),
+                limit.max(1).min(6usize.saturating_sub(offset))
+            );
+        }
+    }
+
+    #[test]
+    fn pagination_rejects_excessive_limits_windows_and_overflow() {
+        let (_dir, engine) = fixture();
+        for (limit, offset, message) in [
+            (501, 0, "limit must not exceed 500"),
+            (usize::MAX, 0, "limit must not exceed 500"),
+            (1, 10_000, "offset + limit must not exceed 10000"),
+            (0, 10_000, "offset + limit must not exceed 10000"),
+            (500, 9_501, "offset + limit must not exceed 10000"),
+            (1, usize::MAX, "offset + limit overflows usize"),
+            (0, usize::MAX, "offset + limit overflows usize"),
+            (500, usize::MAX - 499, "offset + limit overflows usize"),
+        ] {
+            let result = engine.search(SearchRequest {
+                limit,
+                offset,
+                ..Default::default()
+            });
+            assert!(
+                matches!(result, Err(TantivyError::InvalidArgument(ref error)) if error.contains(message)),
+                "limit={limit}, offset={offset}: {result:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn completion_preserves_uniform_scores_aliases_and_popularity_ties() {
+        let (_dir, engine) = fixture();
+        assert!(engine.index.schema().get_field("incoming_links").is_err());
+        let searcher = engine.reader.searcher();
+        let mut ids = id_reader(&searcher);
+        for segment in searcher.segment_readers() {
+            let boosts = segment.fast_fields().f64("incoming_boost").unwrap();
+            for (id, links) in [16_777_216, 16_777_217, u64::MAX - 1, u64::MAX, 0, 1]
+                .into_iter()
+                .enumerate()
+            {
+                assert_eq!(
+                    boosts.first(id as u32).unwrap(),
+                    (2.0 + links as f32).log2() as f64
+                );
+            }
+        }
+        for (prefix, dist) in [("s", 0), ("scout", 0), ("scuot", 1)] {
+            for namespaces in [vec![], vec![0], vec![0, 1, 1]] {
+                let mut clauses: Vec<(Occur, Box<dyn Query>)> = vec![(
+                    Occur::Must,
+                    Box::new(FuzzyTermQuery::new_prefix(
+                        Term::from_field_text(engine.fields.title_raw, prefix),
+                        dist,
+                        true,
+                    )),
+                )];
+                if let Some(ns) = engine.ns_query(&namespaces) {
+                    clauses.push((Occur::Must, ns));
+                }
+                let query = BooleanQuery::new(clauses);
+                let scored = searcher
+                    .search(&query, &TopDocs::with_limit(50).order_by_score())
+                    .unwrap();
+                let factor = if namespaces.is_empty() { 1.0 } else { 2.0 };
+                assert!(scored.iter().all(|(score, _)| *score == factor));
+                let expected = searcher
+                    .search(&query, &incoming_top(50, 0))
+                    .unwrap()
+                    .into_iter()
+                    .map(|(_, addr)| ids(addr).0)
+                    .collect::<Vec<_>>();
+                let actual = engine
+                    .complete(CompleteRequest {
+                        prefix: prefix.into(),
+                        namespaces,
+                        limit: 50,
+                    })
+                    .unwrap()
+                    .into_iter()
+                    .map(|hit| hit.page_id)
+                    .collect::<Vec<_>>();
+                assert_eq!(actual, expected);
+                if actual.len() == 6 {
+                    assert_eq!(actual, [2, 3, 0, 1, 5, 4]);
+                }
+            }
+        }
+    }
 }

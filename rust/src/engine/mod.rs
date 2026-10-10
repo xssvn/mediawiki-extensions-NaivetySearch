@@ -137,7 +137,10 @@ impl InDoc {
         for t in &self.template {
             doc.add_text(fields.template, normalize_exact(t));
         }
-        doc.add_u64(fields.incoming_links, self.incoming_links);
+        doc.add_f64(
+            fields.incoming_boost,
+            (2.0 + self.incoming_links as f32).log2() as f64,
+        );
         doc
     }
 }
@@ -274,6 +277,18 @@ mod tests {
             limit: 10,
         })
         .unwrap()
+    }
+
+    #[test]
+    fn previous_schema_requires_reindex() {
+        let (dir, e) = engine();
+        drop(e);
+        fs::write(dir.path().join("SCHEMA_VERSION"), "3").unwrap();
+        assert!(matches!(
+            Engine::open(dir.path()),
+            Err(tantivy::TantivyError::InvalidArgument(error))
+                if error.contains("index schema 3 != 4") && error.contains("reindex")
+        ));
     }
 
     #[test]

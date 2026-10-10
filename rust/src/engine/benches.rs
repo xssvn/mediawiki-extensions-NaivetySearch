@@ -1,12 +1,16 @@
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
-use tantivy::collector::TopDocs;
-use tantivy::query::AllQuery;
+use tantivy::collector::{Collector, TopDocs};
+use tantivy::query::{
+    AllQuery, BooleanQuery, FuzzyTermQuery, Occur, Query, TermQuery, TermSetQuery,
+};
+use tantivy::schema::{FAST, INDEXED, IndexRecordOption, Schema, TEXT};
+use tantivy::{Index, Order, Term};
 use tempfile::TempDir;
 
 use super::schema::normalize_exact;
-use super::search::id_reader;
+use super::search::{id_reader, incoming_top};
 use super::{CompleteRequest, Engine, InDoc, SearchRequest};
 
 fn measure(name: &str, mut run: impl FnMut()) {
@@ -179,6 +183,211 @@ fn performance() {
                     .unwrap(),
             );
         });
+    }
+}
+
+fn legacy_incoming_top(
+    limit: usize,
+    offset: usize,
+) -> impl Collector<Fruit = Vec<(f32, tantivy::DocAddress)>> {
+    TopDocs::with_limit(limit)
+        .and_offset(offset)
+        .tweak_score(|segment: &tantivy::SegmentReader| {
+            let col = segment
+                .fast_fields()
+                .u64("incoming_links")
+                .unwrap()
+                .first_or_default_col(0);
+            move |doc, score| score * (2.0 + col.get_val(doc) as f32).log2()
+        })
+}
+
+fn popularity_index(num_docs: u64) -> Index {
+    let mut schema = Schema::builder();
+    let raw = schema.add_u64_field("incoming_links", FAST);
+    let boost = schema.add_f64_field("incoming_boost", FAST);
+    let text = schema.add_text_field("text", TEXT);
+    let title_raw = schema.add_text_field("title_raw", tantivy::schema::STRING);
+    let namespace = schema.add_i64_field("namespace", INDEXED);
+    let index = Index::create_in_ram(schema.build());
+    let mut writer = index
+        .writer_with_num_threads(1, super::schema::HEAP)
+        .unwrap();
+    writer.set_merge_policy(Box::new(tantivy::merge_policy::NoMergePolicy));
+    for id in 0..num_docs {
+        let links = match id % 8 {
+            0 => 0,
+            1 => 1,
+            2 => 16_777_216,
+            3 => 16_777_217,
+            4 => u64::MAX,
+            5 => u64::MAX - 1,
+            _ => id % 10_000,
+        };
+        let mut doc = tantivy::TantivyDocument::default();
+        doc.add_u64(raw, links);
+        doc.add_f64(boost, (2.0 + links as f32).log2() as f64);
+        doc.add_i64(namespace, (id % 3) as i64);
+        doc.add_text(
+            text,
+            "tower bullets strategy ".repeat((id % 5 + 1) as usize),
+        );
+        doc.add_text(title_raw, format!("scout {id}"));
+        if id.is_multiple_of(2) {
+            doc.add_text(title_raw, format!("scouting alias {id}"));
+            doc.add_text(title_raw, format!("scout alternate {id}"));
+        }
+        writer.add_document(doc).unwrap();
+        if id + 1 == num_docs / 2 {
+            writer.commit().unwrap();
+        }
+    }
+    writer.commit().unwrap();
+    index
+}
+
+fn popularity_queries(index: &Index) -> Vec<(String, Box<dyn Query>, Option<f32>)> {
+    let schema = index.schema();
+    let text = schema.get_field("text").unwrap();
+    let namespace = schema.get_field("namespace").unwrap();
+    let title_raw = schema.get_field("title_raw").unwrap();
+    let mut queries: Vec<(String, Box<dyn Query>, Option<f32>)> = vec![
+        ("all".into(), Box::new(AllQuery), None),
+        (
+            "bm25".into(),
+            Box::new(TermQuery::new(
+                Term::from_field_text(text, "bullets"),
+                IndexRecordOption::WithFreqs,
+            )),
+            None,
+        ),
+    ];
+    for (prefix, dist) in [("s", 0), ("scout", 0), ("scuot", 1)] {
+        for namespaces in [vec![], vec![0], vec![0, 1, 1]] {
+            let factor = if namespaces.is_empty() { 1.0 } else { 2.0 };
+            let name = format!("prefix/{prefix}/ns{}", namespaces.len());
+            let mut clauses: Vec<(Occur, Box<dyn Query>)> = vec![(
+                Occur::Must,
+                Box::new(FuzzyTermQuery::new_prefix(
+                    Term::from_field_text(title_raw, prefix),
+                    dist,
+                    true,
+                )),
+            )];
+            if !namespaces.is_empty() {
+                clauses.push((
+                    Occur::Must,
+                    Box::new(TermSetQuery::new(
+                        namespaces
+                            .into_iter()
+                            .map(|ns| Term::from_field_i64(namespace, ns)),
+                    )),
+                ));
+            }
+            queries.push((name, Box::new(BooleanQuery::new(clauses)), Some(factor)));
+        }
+    }
+    queries
+}
+
+fn assert_popularity_collectors(
+    searcher: &tantivy::Searcher,
+    query: &dyn Query,
+    limit: usize,
+    offset: usize,
+    completion_factor: Option<f32>,
+) {
+    let legacy = searcher
+        .search(query, &legacy_incoming_top(limit, offset))
+        .unwrap();
+    let current = searcher
+        .search(query, &incoming_top(limit, offset))
+        .unwrap();
+    let bits = |docs: Vec<(f32, tantivy::DocAddress)>| {
+        docs.into_iter()
+            .map(|(score, addr)| (score.to_bits(), addr))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(bits(legacy.clone()), bits(current));
+    if let Some(factor) = completion_factor {
+        let unboosted = searcher
+            .search(
+                query,
+                &TopDocs::with_limit(limit)
+                    .and_offset(offset)
+                    .order_by_score(),
+            )
+            .unwrap();
+        assert!(unboosted.iter().all(|(score, _)| *score == factor));
+        let sorted = searcher
+            .search(
+                query,
+                &TopDocs::with_limit(limit)
+                    .and_offset(offset)
+                    .order_by_fast_field::<f64>("incoming_boost", Order::Desc),
+            )
+            .unwrap();
+        let sorted = sorted
+            .into_iter()
+            .map(|(boost, addr)| (factor * boost.unwrap() as f32, addr))
+            .collect();
+        assert_eq!(bits(legacy), bits(sorted));
+    }
+}
+
+#[test]
+fn popularity_collectors_match() {
+    let index = popularity_index(256);
+    let reader = index.reader().unwrap();
+    let searcher = reader.searcher();
+    assert_eq!(searcher.segment_readers().len(), 2);
+    for (_, query, factor) in popularity_queries(&index) {
+        for (limit, offset) in [(256, 0), (1, 0), (20, 17), (50, 200), (20, 256)] {
+            assert_popularity_collectors(&searcher, &*query, limit, offset, factor);
+        }
+    }
+}
+
+#[test]
+#[ignore = "local release collector benchmark; run with --release --ignored --nocapture --test-threads=1"]
+fn popularity_performance() {
+    if cfg!(debug_assertions) {
+        panic!("benchmarks require --release");
+    }
+    let index = popularity_index(50_000);
+    let reader = index.reader().unwrap();
+    let searcher = reader.searcher();
+    println!(
+        "collector corpus: 50000 RAM documents, {} segments; dual columns only in this synthetic index",
+        searcher.segment_readers().len()
+    );
+    println!(
+        "timings include query execution + TopDocs; exclude Count, hydration, snippets and HTTP"
+    );
+    for (name, query, factor) in popularity_queries(&index) {
+        for (limit, offset) in [(20, 0), (50, 0), (20, 1_000)] {
+            assert_popularity_collectors(&searcher, &*query, limit, offset, factor);
+        }
+        println!("{name}: exact score bits/address parity verified");
+        for (limit, offset) in [(20, 0), (20, 1_000)] {
+            let legacy = legacy_incoming_top(limit, offset);
+            let current = incoming_top(limit, offset);
+            measure(&format!("{name}/{offset}/legacy"), || {
+                black_box(searcher.search(black_box(&*query), &legacy).unwrap());
+            });
+            measure(&format!("{name}/{offset}/boost"), || {
+                black_box(searcher.search(black_box(&*query), &current).unwrap());
+            });
+            if factor.is_some() {
+                let sorted = TopDocs::with_limit(limit)
+                    .and_offset(offset)
+                    .order_by_fast_field::<f64>("incoming_boost", Order::Desc);
+                assert!(!sorted.requires_scoring());
+                measure(&format!("{name}/{offset}/sort"), || {
+                    black_box(searcher.search(black_box(&*query), &sorted).unwrap());
+                });
+            }
+        }
     }
 }
 

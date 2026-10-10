@@ -24,7 +24,7 @@ pub struct Fields {
     pub heading: Field,
     pub category: Field,
     pub template: Field,
-    pub incoming_links: Field,
+    pub incoming_boost: Field,
 }
 
 impl Fields {
@@ -40,7 +40,7 @@ impl Fields {
             heading: schema.get_field("heading")?,
             category: schema.get_field("category")?,
             template: schema.get_field("template")?,
-            incoming_links: schema.get_field("incoming_links")?,
+            incoming_boost: schema.get_field("incoming_boost")?,
         })
     }
 }
@@ -74,7 +74,7 @@ pub fn build_schema() -> Schema {
     b.add_text_field("heading", indexed);
     b.add_text_field("category", keyword.clone());
     b.add_text_field("template", keyword);
-    b.add_u64_field("incoming_links", FAST);
+    b.add_f64_field("incoming_boost", FAST);
     b.build()
 }
 
