@@ -403,9 +403,87 @@ fn measure_pair(name: &str, mut before: impl FnMut(), mut after: impl FnMut()) {
     new.sort_by(f64::total_cmp);
     gain.sort_by(f64::total_cmp);
     println!(
-        "{name:14} fast {:9.2} stored {:9.2} us/search; paired gain {:6.1}% ({:.1}..{:.1}%), n={iterations}",
+        "{name:14} before {:9.2} after {:9.2} us/op; paired gain {:6.1}% ({:.1}..{:.1}%), n={iterations}",
         old[4], new[4], gain[4], gain[0], gain[8]
     );
+}
+
+#[test]
+fn borrowed_snippets_preserve_outputs() {
+    let (_dir, engine) = fixture(72);
+    let searcher = engine.reader.searcher();
+    let query = TermQuery::new(
+        Term::from_field_text(engine.fields.opening_text, "bullet"),
+        IndexRecordOption::WithFreqs,
+    );
+    let mut generator =
+        SnippetGenerator::create(&searcher, &query, engine.fields.opening_text).unwrap();
+    generator.set_max_num_chars(180);
+    assert_eq!(generator.snippet("bullets").to_html(), "<b>bullets</b>");
+    let long = "Café 東京 🦀 <tag> & bullets at enemies. ".repeat(256);
+    for text in [
+        "",
+        " \t\n\u{2003}\u{3000}",
+        " \u{2003}<tag> & \"quoted\" bullets\u{3000} ",
+        "\0bullets\0",
+        "Cafe\u{301} 東京 🦀 bullets",
+        "No matching words.",
+        long.as_str(),
+    ] {
+        let mut doc = TantivyDocument::default();
+        doc.add_text(engine.fields.opening_text, text);
+        assert_eq!(
+            generator.snippet_from_doc(&doc).to_html(),
+            generator.snippet(text.trim()).to_html(),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "paired snippet benchmark; run with --release --ignored --nocapture --test-threads=1"]
+fn snippet_performance() {
+    if cfg!(debug_assertions) {
+        panic!("benchmarks require --release");
+    }
+    let (_dir, engine) = fixture(72);
+    let searcher = engine.reader.searcher();
+    let query = TermQuery::new(
+        Term::from_field_text(engine.fields.opening_text, "bullet"),
+        IndexRecordOption::WithFreqs,
+    );
+    let mut generator =
+        SnippetGenerator::create(&searcher, &query, engine.fields.opening_text).unwrap();
+    generator.set_max_num_chars(180);
+    println!(
+        "snippet generation + HTML only; same document, includes field lookup, excludes hydration/query/HTTP"
+    );
+    for repeats in [1, 16, 128] {
+        let text = format!(
+            " \u{2003}{}\u{2003} ",
+            "Golden Scout <tag> & bullets at enemies. ".repeat(repeats)
+        );
+        let mut doc = TantivyDocument::default();
+        doc.add_text(engine.fields.opening_text, &text);
+        assert_eq!(
+            generator.snippet_from_doc(&doc).to_html(),
+            generator.snippet(text.trim()).to_html()
+        );
+        measure_pair(
+            &format!("snippet/{}B", text.len()),
+            || {
+                black_box(generator.snippet_from_doc(black_box(&doc)).to_html());
+            },
+            || {
+                let text = black_box(&doc)
+                    .get_first(engine.fields.opening_text)
+                    .unwrap()
+                    .as_str()
+                    .unwrap();
+                black_box(generator.snippet(text.trim()).to_html());
+            },
+        );
+    }
 }
 
 #[test]

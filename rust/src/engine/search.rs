@@ -166,6 +166,10 @@ impl Engine {
                 .get_first(self.fields.title)
                 .and_then(|v| v.as_str())
                 .expect("title");
+            let opening_text = doc
+                .get_first(self.fields.opening_text)
+                .and_then(|v| v.as_str())
+                .expect("opening_text");
             let redirected_from =
                 redirected_from(&mut analyzer, &qfold, title, &doc, self.fields.redirect);
             hits.push(Hit {
@@ -173,7 +177,7 @@ impl Engine {
                 namespace,
                 title: title.to_owned(),
                 score,
-                snippet: snippet.snippet_from_doc(&doc).to_html(),
+                snippet: snippet.snippet(opening_text.trim()).to_html(),
                 redirected_from,
             });
         }
