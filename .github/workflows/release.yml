@@ -30,7 +30,6 @@ jobs:
         run: |
           bin="naivety-searchd-${{ matrix.target }}"
           cp target/release/naivety-searchd "$bin"
-          strip "$bin"
       - name: Generate artifact attestation
         uses: actions/attest@v4
         with:
