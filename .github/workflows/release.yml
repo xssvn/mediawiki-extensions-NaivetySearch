@@ -4,14 +4,10 @@ on:
   push:
     tags: ["v*"]
 
-permissions:
-  contents: write
-  id-token: write
-  attestations: write
-
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
@@ -19,6 +15,10 @@ jobs:
           - os: ubuntu-26.04-arm
             target: aarch64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     defaults:
       run:
         working-directory: daemon
@@ -34,9 +34,51 @@ jobs:
         uses: actions/attest@v4
         with:
           subject-path: daemon/naivety-searchd-${{ matrix.target }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: naivety-searchd-${{ matrix.target }}
+          path: |
+            daemon/naivety-searchd-${{ matrix.target }}
+          if-no-files-found: error
+
+  create-release:
+    runs-on: ubuntu-slim
+    needs: [build]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+      - run: chmod +x artifacts/naivety-searchd-*
       - uses: softprops/action-gh-release@v3
         with:
-          files: |
-            daemon/naivety-searchd-${{ matrix.target }}
-          fail_on_unmatched_files: true
-          generate_release_notes: true
+          tag_name: ${{ github.ref_name }}
+          files: artifacts/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Get previous tag
+        id: prev_tag
+        run: |
+          git fetch --tags --force
+          PREV=$(git tag --list 'v*' --sort=-version:refname \
+            | grep -v "^${{ github.ref_name }}$" \
+            | head -n 1)
+          echo "prev=${PREV}" >> $GITHUB_OUTPUT
+      - name: Build changelog
+        id: changelog
+        uses: mikepenz/release-changelog-builder-action@v6
+        with:
+          fromTag: ${{ steps.prev_tag.outputs.prev }}
+          toTag: ${{ github.ref_name }}
+          mode: "COMMIT"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Update release
+        run: gh release edit "${{ github.ref_name }}" --notes "${{ steps.changelog.outputs.changelog }}"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
