@@ -4,8 +4,8 @@ use tantivy::schema::{
     TextOptions,
 };
 use tantivy::tokenizer::{
-    AsciiFoldingFilter, Language, LowerCaser, RawTokenizer, RemoveLongFilter, SimpleTokenizer,
-    Stemmer, StopWordFilter, TextAnalyzer, TokenStream,
+    AsciiFoldingFilter, Language, LowerCaser, RAW_TOKENIZER_NAME, RawTokenizer, RemoveLongFilter,
+    SimpleTokenizer, Stemmer, StopWordFilter, TextAnalyzer, TokenStream,
 };
 
 pub const SCHEMA_VERSION: &str = "4";
@@ -69,7 +69,7 @@ pub fn build_schema() -> Schema {
         "title",
         TextOptions::default()
             .set_indexing_options(wiki)
-            .set_fast(None)
+            .set_fast(RAW_TOKENIZER_NAME)
             .set_stored(),
     );
     b.add_text_field("title_raw", keyword.clone());
