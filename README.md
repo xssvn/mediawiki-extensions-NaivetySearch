@@ -19,16 +19,22 @@ systemctl enable --now naivety-searchd
 
 ## Extension
 
-Clone this repo into your extensions directory:
+From your MediaWiki root, either:
 
-```sh
-git clone https://github.com/xssvn/mediawiki-extensions-NaivetySearch.git extensions/NaivetySearch
-```
+- Using [phuo](https://github.com/t7ru/phuo):
+  ```sh
+  phuo add github:xssvn/NaivetySearch
+  ```
 
-Then load it in your `LocalSettings.php`:
+- Cloning it yourself:
+  ```sh
+  git clone https://github.com/xssvn/mediawiki-extensions-NaivetySearch.git extensions/NaivetySearch
+  ```
+
+Then, in `LocalSettings.php`:
 
 ```php
-wfLoadExtension( 'NaivetySearch' );
+wfLoadExtension( 'NaivetySearch' ); # skip if through phuo
 $wgSearchType = 'NaivetySearch';
 ```
 
