@@ -19,26 +19,38 @@ systemctl enable --now naivety-searchd
 
 ## Extension
 
-From your MediaWiki root, either:
+### Using [phuo](https://github.com/t7ru/phuo)
 
-- Using [phuo](https://github.com/t7ru/phuo):
-  ```sh
-  phuo add github:xssvn/NaivetySearch
-  ```
+```sh
+phuo add github:xssvn/NaivetySearch
+```
 
-- Cloning it yourself:
-  ```sh
-  git clone https://github.com/xssvn/mediawiki-extensions-NaivetySearch.git extensions/NaivetySearch
-  ```
-
-Then, in `LocalSettings.php`:
+In `LocalSettings.php`:
 
 ```php
-wfLoadExtension( 'NaivetySearch' ); # skip if through phuo
 $wgSearchType = 'NaivetySearch';
 ```
 
-Finally, get the search index built:
+Build the index:
+
+```sh
+phuo run NaivetySearch:ForceSearchIndex
+```
+
+### Traditional
+
+```sh
+git clone https://github.com/xssvn/mediawiki-extensions-NaivetySearch.git extensions/NaivetySearch
+```
+
+In `LocalSettings.php`:
+
+```php
+wfLoadExtension( 'NaivetySearch' );
+$wgSearchType = 'NaivetySearch';
+```
+
+Build the index:
 
 ```sh
 php maintenance/run.php NaivetySearch:ForceSearchIndex
