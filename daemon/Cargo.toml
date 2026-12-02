@@ -5,14 +5,27 @@ edition = "2024"
 rust-version = "1.95"
 license = "MIT"
 publish = false
+description = "Search daemon for the NaivetySearch MediaWiki extension"
+repository = "https://github.com/xssvn/mediawiki-extensions-NaivetySearch"
 
 [dependencies]
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+axum = { version = "0.8", default-features = false, features = [
+	"http1",
+	"json",
+	"tokio",
+] }
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tantivy = { version = "0.26.2", features = ["stemmer"] }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "1", features = [
+	"macros",
+	"net",
+	"rt-multi-thread",
+	"signal",
+	"sync",
+	"time",
+] }
 
 [dev-dependencies]
 tempfile = "3"
