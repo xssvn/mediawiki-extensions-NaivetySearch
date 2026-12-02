@@ -28,17 +28,22 @@ jobs:
       - run: cargo build --locked --release
       - name: Package
         run: |
-          bin="naivety-searchd-${{ matrix.target }}"
-          cp target/release/naivety-searchd "$bin"
+          name="naivety-searchd-${{ matrix.target }}"
+          mkdir "$name"
+          cp target/release/naivety-searchd "$name/naivety-searchd"
+          cp naivety-searchd.service "$name/"
+          cp ../LICENSE "$name/"
+          cp ../README.md "$name/"
+          tar -czf "$name.tar.gz" "$name"
       - name: Generate artifact attestation
         uses: actions/attest@v4
         with:
-          subject-path: daemon/naivety-searchd-${{ matrix.target }}
+          subject-path: daemon/naivety-searchd-${{ matrix.target }}.tar.gz
       - uses: actions/upload-artifact@v7
         with:
           name: naivety-searchd-${{ matrix.target }}
           path: |
-            daemon/naivety-searchd-${{ matrix.target }}
+            daemon/naivety-searchd-${{ matrix.target }}.tar.gz
           if-no-files-found: error
 
   create-release:
@@ -54,7 +59,6 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
-      - run: chmod +x artifacts/naivety-searchd-*
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}

@@ -8,7 +8,6 @@ Download an archive from [releases](https://github.com/xssvn/mediawiki-extension
 
 ```sh
 curl -fsSL "https://github.com/xssvn/mediawiki-extensions-NaivetySearch/releases/latest/download/naivety-searchd-$(uname -m)-unknown-linux-gnu.tar.gz" | tar -xz
-
 cd naivety-searchd-$(uname -m)-unknown-linux-gnu
 
 mkdir -p /var/lib/naivety-search
