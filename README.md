@@ -4,15 +4,17 @@
 
 ## Daemon
 
-Get a binary from [releases](https://github.com/xssvn/mediawiki-extensions-NaivetySearch/releases).
-
-Then install it and its systemd service:
+Download an archive from [releases](https://github.com/xssvn/mediawiki-extensions-NaivetySearch/releases), then install the binary and systemd unit:
 
 ```sh
+curl -fsSL "https://github.com/xssvn/mediawiki-extensions-NaivetySearch/releases/latest/download/naivety-searchd-$(uname -m)-unknown-linux-gnu.tar.gz" | tar -xz
+
+cd naivety-searchd-$(uname -m)-unknown-linux-gnu
+
 mkdir -p /var/lib/naivety-search
 chown www-data:www-data /var/lib/naivety-search # or whatever your web server user is
 install -m755 naivety-searchd /usr/local/bin/
-install -m644 daemon/naivety-searchd.service /etc/systemd/system/
+install -m644 naivety-searchd.service /etc/systemd/system/
 systemctl enable --now naivety-searchd
 ```
 
@@ -36,3 +38,7 @@ Finally, get the search index built:
 ```sh
 php maintenance/run.php NaivetySearch:ForceSearchIndex
 ```
+
+## License
+
+[MIT](./LICENSE)
