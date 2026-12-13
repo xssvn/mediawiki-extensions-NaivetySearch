@@ -5,9 +5,9 @@ namespace MediaWiki\Extension\NaivetySearch;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Status\Status;
 use MediaWiki\Title\Title;
-use PaginatingSearchEngine;
-use SearchEngine;
-use SearchSuggestionSet;
+use MediaWiki\Search\PaginatingSearchEngine;
+use MediaWiki\Search\SearchEngine;
+use MediaWiki\Search\SearchSuggestionSet;
 
 class NaivetySearch extends SearchEngine implements PaginatingSearchEngine
 {

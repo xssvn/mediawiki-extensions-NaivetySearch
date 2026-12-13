@@ -4,7 +4,7 @@ namespace MediaWiki\Extension\NaivetySearch;
 
 use MediaWiki\Page\WikiPage;
 use MediaWiki\Title\Title;
-use SearchEngine;
+use MediaWiki\Search\SearchEngine;
 use Wikimedia\Rdbms\IConnectionProvider;
 
 class DocumentBuilder

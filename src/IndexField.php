@@ -2,8 +2,8 @@
 
 namespace MediaWiki\Extension\NaivetySearch;
 
-use SearchEngine;
-use SearchIndexFieldDefinition;
+use MediaWiki\Search\SearchEngine;
+use MediaWiki\Search\SearchIndexFieldDefinition;
 
 class IndexField extends SearchIndexFieldDefinition
 {

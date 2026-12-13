@@ -3,9 +3,9 @@
 namespace MediaWiki\Extension\NaivetySearch;
 
 use MediaWiki\Config\Config;
-use MediaWiki\Hook\LinksUpdateCompleteHook;
+use MediaWiki\Deferred\Hook\LinksUpdateCompleteHook;
 use MediaWiki\Hook\PageMoveCompleteHook;
-use MediaWiki\Hook\SoftwareInfoHook;
+use MediaWiki\Specials\Hook\SoftwareInfoHook;
 use MediaWiki\JobQueue\JobQueueGroup;
 use MediaWiki\Logging\ManualLogEntry;
 use MediaWiki\Page\Hook\PageDeleteCompleteHook;

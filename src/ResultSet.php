@@ -4,8 +4,8 @@ namespace MediaWiki\Extension\NaivetySearch;
 
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Title\Title;
-use RevisionSearchResult;
-use SearchResultSet;
+use MediaWiki\Search\RevisionSearchResult;
+use MediaWiki\Search\SearchResultSet;
 
 class Result extends RevisionSearchResult
 {
