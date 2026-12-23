@@ -31,6 +31,7 @@ fn tower(id: u64, title: &str, text: &str, links: u64) -> InDoc {
         redirect: vec![],
         text: text.into(),
         opening_text: text.into(),
+        auxiliary_text: vec![],
         heading: vec![],
         category: vec!["Towers".into()],
         template: vec!["Infobox tower".into()],
@@ -62,13 +63,13 @@ fn previous_schema_requires_reindex() {
     drop(e);
     assert_eq!(
         fs::read_to_string(dir.path().join("SCHEMA_VERSION")).unwrap(),
-        "4"
+        "5"
     );
-    fs::write(dir.path().join("SCHEMA_VERSION"), "3").unwrap();
+    fs::write(dir.path().join("SCHEMA_VERSION"), "4").unwrap();
     assert!(matches!(
         Engine::open(dir.path()),
         Err(tantivy::TantivyError::InvalidArgument(error))
-            if error.contains("index schema 3 != 4") && error.contains("reindex")
+            if error.contains("index schema 4 != 5") && error.contains("reindex")
     ));
 }
 
@@ -178,6 +179,33 @@ fn zero_hit_or_retry() {
         search(&e, "accelerator banana").hits[0].title,
         "Accelerator"
     );
+}
+
+#[test]
+fn auxiliary_text_ranks_below_text() {
+    let (_dir, e) = engine();
+    e.index_docs(
+        vec![
+            InDoc {
+                auxiliary_text: vec!["Level Damage".into(), "Railgun 9001".into()],
+                ..tower(1, "Scout", "A starter tower.", 1)
+            },
+            InDoc {
+                opening_text: String::new(),
+                ..tower(2, "Accelerator", "Fires a railgun.", 1)
+            },
+        ],
+        true,
+    )
+    .unwrap();
+    assert_eq!(search(&e, "9001").hits[0].title, "Scout");
+    assert_eq!(search(&e, "\"railgun 9001\"").hits[0].title, "Scout");
+    let titles: Vec<_> = search(&e, "railgun")
+        .hits
+        .into_iter()
+        .map(|h| h.title)
+        .collect();
+    assert_eq!(titles, ["Accelerator", "Scout"]);
 }
 
 #[test]

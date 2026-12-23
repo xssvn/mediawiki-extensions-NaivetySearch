@@ -76,6 +76,7 @@ fn document(id: u64) -> InDoc {
         redirect: vec![format!("Alias {id}"), format!("Alternate {name} {id}")],
         text: format!("{name} fires a rapid stream of bullets at enemies. ").repeat(16),
         opening_text: format!("{name} fires a rapid stream of bullets at enemies."),
+        auxiliary_text: vec![],
         heading: vec!["Strategy and upgrades".into()],
         category: vec!["Towers".into()],
         template: vec!["Infobox tower".into()],
@@ -638,6 +639,7 @@ pub(super) fn hydration_input(n: usize) -> InDoc {
             )
             .repeat(n % 19 + 1)
         },
+        auxiliary_text: vec![],
         heading: vec![format!("Strategy and upgrade {}", n % 37)],
         category: vec![format!("Towers {}", n % 9)],
         template: vec!["Infobox tower".into()],
@@ -1008,6 +1010,7 @@ pub(super) fn search_document(id: u64) -> InDoc {
                 opening.repeat(if id.is_multiple_of(7) { 12 } else { 1 })
             )
         },
+        auxiliary_text: vec![],
         heading: vec!["Strategy and upgrades".into()],
         category: vec![
             if id.is_multiple_of(3) {
@@ -1032,7 +1035,7 @@ pub(super) fn search_document(id: u64) -> InDoc {
 pub(super) fn search_fixture(num_docs: u64) -> (TempDir, Engine) {
     let dir = TempDir::new().unwrap();
     let engine = Engine::open(dir.path()).unwrap();
-    assert_eq!(SCHEMA_VERSION, "4", "requires stored hit metadata");
+    assert_eq!(SCHEMA_VERSION, "5", "requires stored hit metadata");
     let schema = engine.index.schema();
     for field in [
         engine.fields.page_id,

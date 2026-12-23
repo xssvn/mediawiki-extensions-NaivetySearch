@@ -39,6 +39,8 @@ pub struct InDoc {
     #[serde(default)]
     pub opening_text: String,
     #[serde(default)]
+    pub auxiliary_text: Vec<String>,
+    #[serde(default)]
     pub heading: Vec<String>,
     #[serde(default)]
     pub category: Vec<String>,
@@ -130,6 +132,9 @@ impl InDoc {
         }
         doc.add_text(fields.text, &self.text);
         doc.add_text(fields.opening_text, &self.opening_text);
+        for a in &self.auxiliary_text {
+            doc.add_text(fields.auxiliary_text, a);
+        }
         for h in &self.heading {
             doc.add_text(fields.heading, h);
         }

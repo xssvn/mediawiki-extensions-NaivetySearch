@@ -66,7 +66,12 @@ class ForceSearchIndex extends Maintenance
 				$doc = $builder->build($page);
 				if ($doc) {
 					$docs[] = $doc;
-					$docBytes += strlen($doc["text"]) + 256;
+					$docBytes +=
+						strlen($doc["text"]) +
+						array_sum(
+							array_map("strlen", $doc["auxiliary_text"]),
+						) +
+						256;
 					if ($docBytes >= $docBudget) {
 						$client->index($docs, false);
 						$total += count($docs);

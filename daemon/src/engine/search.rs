@@ -69,6 +69,7 @@ impl Engine {
                 self.fields.opening_text,
                 self.fields.heading,
                 self.fields.text,
+                self.fields.auxiliary_text,
             ],
         );
         if conjunction {
@@ -78,6 +79,7 @@ impl Engine {
         p.set_field_boost(self.fields.redirect, 4.0);
         p.set_field_boost(self.fields.opening_text, 2.0);
         p.set_field_boost(self.fields.heading, 1.5);
+        p.set_field_boost(self.fields.auxiliary_text, 0.5);
         if fuzzy {
             p.set_field_fuzzy(self.fields.title, true, 1, true);
         }

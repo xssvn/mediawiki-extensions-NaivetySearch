@@ -8,7 +8,7 @@ use tantivy::tokenizer::{
     SimpleTokenizer, Stemmer, StopWordFilter, TextAnalyzer, TokenStream,
 };
 
-pub const SCHEMA_VERSION: &str = "4";
+pub const SCHEMA_VERSION: &str = "5";
 
 const STOP_WORDS: &[&str] = &["and", "or", "at", "the", "a", "an", "of", "to", "in", "on"];
 pub const HEAP: usize = 32_000_000;
@@ -22,6 +22,7 @@ pub struct Fields {
     pub redirect: Field,
     pub text: Field,
     pub opening_text: Field,
+    pub auxiliary_text: Field,
     pub heading: Field,
     pub category: Field,
     pub template: Field,
@@ -38,6 +39,7 @@ impl Fields {
             redirect: schema.get_field("redirect")?,
             text: schema.get_field("text")?,
             opening_text: schema.get_field("opening_text")?,
+            auxiliary_text: schema.get_field("auxiliary_text")?,
             heading: schema.get_field("heading")?,
             category: schema.get_field("category")?,
             template: schema.get_field("template")?,
@@ -76,6 +78,7 @@ pub fn build_schema() -> Schema {
     b.add_text_field("redirect", stored.clone());
     b.add_text_field("text", indexed.clone());
     b.add_text_field("opening_text", stored);
+    b.add_text_field("auxiliary_text", indexed.clone());
     b.add_text_field("heading", indexed);
     b.add_text_field("category", keyword.clone());
     b.add_text_field("template", keyword);

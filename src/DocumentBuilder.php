@@ -66,6 +66,7 @@ class DocumentBuilder
 			"redirect" => $redirects,
 			"text" => (string) ($fields["text"] ?? ""),
 			"opening_text" => (string) ($fields["opening_text"] ?? ""),
+			"auxiliary_text" => array_values($fields["auxiliary_text"] ?? []),
 			"heading" => array_values($fields["heading"] ?? []),
 			"category" => array_values($fields["category"] ?? []),
 			"template" => $templates,
