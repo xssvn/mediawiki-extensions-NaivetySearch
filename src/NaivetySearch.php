@@ -7,6 +7,7 @@ use MediaWiki\Status\Status;
 use MediaWiki\Title\Title;
 use MediaWiki\Search\PaginatingSearchEngine;
 use MediaWiki\Search\SearchEngine;
+use MediaWiki\Search\SearchSuggestion;
 use MediaWiki\Search\SearchSuggestionSet;
 
 class NaivetySearch extends SearchEngine implements PaginatingSearchEngine
@@ -77,17 +78,23 @@ class NaivetySearch extends SearchEngine implements PaginatingSearchEngine
 			wfLogWarning($e->getMessage());
 			return SearchSuggestionSet::emptySuggestionSet();
 		}
-		$titles = [];
+		$suggestions = [];
+		$score = count($hits);
 		foreach ($hits as $hit) {
 			$title = Title::makeTitleSafe(
 				(int) $hit["namespace"],
 				strtr((string) $hit["title"], " ", "_"),
 			);
 			if ($title) {
-				$titles[] = $title;
+				$suggestions[] = new SearchSuggestion(
+					$score--,
+					$title->getPrefixedText(),
+					$title,
+					(int) $hit["page_id"],
+				);
 			}
 		}
-		return SearchSuggestionSet::fromTitles($titles);
+		return new SearchSuggestionSet($suggestions);
 	}
 
 	private function splitKeywords(string $term): array
