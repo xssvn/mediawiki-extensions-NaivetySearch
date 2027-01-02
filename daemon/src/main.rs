@@ -25,6 +25,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 
 #[derive(Parser)]
+#[command(version)]
 struct Args {
     #[arg(long, default_value = "127.0.0.1:17377")]
     bind: SocketAddr,
