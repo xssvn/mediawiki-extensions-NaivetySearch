@@ -1,7 +1,7 @@
 {
 	"name": "NaivetySearch",
-	"version": "2.0.0",
-	"author": [ "t7ru" ],
+	"version": "2.1.0",
+	"author": ["t7ru"],
 	"descriptionmsg": "naivetysearch-desc",
 	"license-name": "MIT",
 	"type": "other",
@@ -9,12 +9,12 @@
 		"MediaWiki": ">= 1.46"
 	},
 	"MessagesDirs": {
-		"NaivetySearch": [ "i18n" ]
+		"NaivetySearch": ["i18n"]
 	},
 	"AutoloadNamespaces": {
 		"MediaWiki\\Extension\\NaivetySearch\\": "src/"
 	},
-	"ServiceWiringFiles": [ "src/ServiceWiring.php" ],
+	"ServiceWiringFiles": ["src/ServiceWiring.php"],
 	"SearchMappings": {
 		"NaivetySearch": {
 			"class": "MediaWiki\\Extension\\NaivetySearch\\NaivetySearch"
@@ -29,7 +29,7 @@
 	"HookHandlers": {
 		"main": {
 			"class": "MediaWiki\\Extension\\NaivetySearch\\ChangeListener",
-			"services": [ "JobQueueGroup", "MainConfig", "NaivetySearch.Client" ]
+			"services": ["JobQueueGroup", "MainConfig", "NaivetySearch.Client"]
 		}
 	},
 	"Hooks": {
