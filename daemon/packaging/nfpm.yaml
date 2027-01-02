@@ -1,0 +1,26 @@
+name: naivety-searchd
+arch: ${NFPM_ARCH}
+version: ${VERSION}
+maintainer: t7ru <7@toru.ca>
+description: Search daemon for the NaivetySearch MediaWiki extension
+vendor: exssven
+homepage: https://github.com/xssvn/mediawiki-extensions-NaivetySearch
+license: MIT
+section: utils
+
+depends:
+  - systemd
+
+contents:
+  - src: ${NFPM_BIN}
+    dst: /usr/bin/naivety-searchd
+    expand: true
+  - src: naivety-searchd.service
+    dst: /usr/lib/systemd/system/naivety-searchd.service
+    file_info:
+      mode: 0644
+
+scripts:
+  postinstall: packaging/postinstall.sh
+  preremove: packaging/preremove.sh
+  postremove: packaging/postremove.sh

@@ -4,11 +4,12 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/naivety-searchd --index /var/lib/naivety-search --bind 127.0.0.1:17377
+ExecStart=naivety-searchd --index /var/lib/naivety-search --bind 127.0.0.1:17377
 Restart=on-failure
 TimeoutStopSec=30
 User=www-data
 Group=www-data
+StateDirectory=naivety-search
 
 [Install]
 WantedBy=multi-user.target

@@ -11,9 +11,11 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
+            target: x86_64-unknown-linux-musl
+            nfpm_arch: x86_64
           - os: ubuntu-26.04-arm
-            target: aarch64-unknown-linux-gnu
+            target: aarch64-unknown-linux-musl
+            nfpm_arch: arm64
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -25,25 +27,59 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build --locked --release
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install musl toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+      - name: Install nfpm
+        env:
+          NFPM_VERSION: "2.49.2"
+        run: |
+          archive="nfpm_${NFPM_VERSION}_Linux_${{ matrix.nfpm_arch }}.tar.gz"
+          mkdir -p target/nfpm
+          curl -fsSL -o "target/nfpm/$archive" "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/$archive"
+          curl -fsSL -o target/nfpm/checksums.txt "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/checksums.txt"
+          (cd target/nfpm && sha256sum -c --ignore-missing checksums.txt)
+          tar -xzf "target/nfpm/$archive" -C target/nfpm nfpm
+      - name: Build
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: cargo build --locked --release --target ${{ matrix.target }}
       - name: Package
         run: |
+          bin="target/${{ matrix.target }}/release/naivety-searchd"
+          if readelf -l "$bin" | grep -q INTERP; then
+            echo "error: expected a statically linked musl binary" >&2
+            exit 1
+          fi
+
+          export NFPM_BIN="$bin" VERSION="${GITHUB_REF_NAME#v}" NFPM_ARCH="$(dpkg --print-architecture)"
+
           name="naivety-searchd-${{ matrix.target }}"
-          mkdir "$name"
-          cp target/release/naivety-searchd "$name/naivety-searchd"
-          cp naivety-searchd.service "$name/"
-          cp ../LICENSE "$name/"
-          cp ../README.md "$name/"
-          tar -czf "$name.tar.gz" "$name"
+          name="${name/musl/gnu}"
+          mkdir -p "target/tarball/$name" dist
+          cp "$bin" "target/tarball/$name/naivety-searchd"
+          cp naivety-searchd.service "target/tarball/$name/"
+          cp ../LICENSE ../README.md "target/tarball/$name/"
+          tar -czf "dist/$name.tar.gz" -C target/tarball "$name"
+
+          ./target/nfpm/nfpm package --config packaging/nfpm.yaml --packager deb \
+            --target "dist/naivety-searchd-$NFPM_ARCH.deb"
+          ./target/nfpm/nfpm package --config packaging/nfpm.yaml --packager rpm \
+            --target "dist/naivety-searchd-$(uname -m).rpm"
       - name: Generate artifact attestation
         uses: actions/attest@v4
         with:
-          subject-path: daemon/naivety-searchd-${{ matrix.target }}.tar.gz
+          subject-path: daemon/dist/*
       - uses: actions/upload-artifact@v7
         with:
           name: naivety-searchd-${{ matrix.target }}
-          path: |
-            daemon/naivety-searchd-${{ matrix.target }}.tar.gz
+          path: daemon/dist/*
           if-no-files-found: error
 
   create-release:
