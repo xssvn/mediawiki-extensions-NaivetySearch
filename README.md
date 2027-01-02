@@ -4,18 +4,35 @@
 
 ## Daemon
 
+### Through `.deb`
+
+```sh
+curl -fL -o naivety-searchd.deb "https://github.com/xssvn/mediawiki-extensions-NaivetySearch/releases/latest/download/naivety-searchd-$(dpkg --print-architecture).deb"
+sudo apt install ./naivety-searchd.deb
+```
+
+### Through `.rpm`
+
+```sh
+curl -fL -o naivety-searchd.rpm "https://github.com/xssvn/mediawiki-extensions-NaivetySearch/releases/latest/download/naivety-searchd-$(uname -m).rpm"
+sudo dnf install ./naivety-searchd.rpm
+sudo systemctl enable --now naivety-searchd
+```
+
+### Through tarball
+
 Download an archive from [releases](https://github.com/xssvn/mediawiki-extensions-NaivetySearch/releases), then install the binary and systemd unit:
 
 ```sh
 curl -fsSL "https://github.com/xssvn/mediawiki-extensions-NaivetySearch/releases/latest/download/naivety-searchd-$(uname -m)-unknown-linux-gnu.tar.gz" | tar -xz
 cd naivety-searchd-$(uname -m)-unknown-linux-gnu
 
-mkdir -p /var/lib/naivety-search
-chown www-data:www-data /var/lib/naivety-search # or whatever your web server user is
-install -m755 naivety-searchd /usr/local/bin/
-install -m644 naivety-searchd.service /etc/systemd/system/
-systemctl enable --now naivety-searchd
+sudo install -m755 naivety-searchd /usr/local/bin/
+sudo install -m644 naivety-searchd.service /etc/systemd/system/
+sudo systemctl enable --now naivety-searchd
 ```
+
+Do note that the unit runs as `www-data` and will create `/var/lib/naivety-search` automatically. If you'd like to run as a different user, use `sudo systemctl edit naivety-searchd` to set `User=` and `Group=`.
 
 ## Extension
 
